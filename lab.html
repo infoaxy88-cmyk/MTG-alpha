@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#171a20" />
+    <title>Magic Alpha — Phase Integration Lab</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <p class="eyebrow">LIMITED EDITION ALPHA · CORE ENGINE</p>
+        <h1>Phase Integration Lab</h1>
+        <p class="intro">Ambiente locale per verificare il catalogo Alpha e provare il runtime Phase WebAssembly. I due motori restano separati: una partita Phase non certifica la compatibilità con le regole Alpha.</p>
+        <pre id="status" class="status">Caricamento…</pre>
+      </header>
+
+      <section class="panel">
+        <h2>0. Runtime Phase WebAssembly</h2>
+        <p>Genera gli asset fissati con <code>npm run phase:build</code> (richiede Rust, wasm-bindgen, jq e accesso a MTGJSON). Se gli asset sono già presenti in <code>public/phase/</code>, puoi caricarli direttamente dal sito.</p>
+        <label class="file-label" for="phase-module-url">Percorso modulo JavaScript</label>
+        <input id="phase-module-url" type="text" value="phase/engine_wasm.js" spellcheck="false" />
+        <label class="file-label" for="phase-wasm-url">Percorso file WASM</label>
+        <input id="phase-wasm-url" type="text" value="phase/engine_wasm_bg.wasm" spellcheck="false" />
+        <div class="actions"><button id="load-local-phase-assets">Carica asset locali Phase</button><button id="load-phase-runtime" class="secondary">Carica runtime manualmente</button><button id="reset-phase-runtime" class="secondary" disabled>Scarica runtime</button></div>
+        <pre id="runtime-report" class="report">Runtime non caricato. Usa “Carica asset locali Phase” dopo aver eseguito npm run phase:build.</pre>
+      </section>
+
+      <section class="panel">
+        <h2>1. Avvia una partita Phase (sperimentale)</h2>
+        <p>Richiede runtime e database Phase caricati. Puoi generare il payload nativo dai due mazzi Alpha nella sezione 4. La validazione verifica i nomi delle carte, non la compatibilità delle regole o del formato.</p>
+        <label class="file-label" for="phase-deck-payload">Deck data JSON (Phase-native)</label>
+        <textarea id="phase-deck-payload" rows="5" spellcheck="false" placeholder='{"...":"inserisci il payload deck_data documentato da Phase"}'></textarea>
+        <label class="file-label" for="phase-format-config">Format config JSON (opzionale)</label>
+        <textarea id="phase-format-config" rows="2" spellcheck="false" placeholder="null oppure oggetto Phase"></textarea>
+        <label class="file-label" for="phase-match-config">Match config JSON (opzionale)</label>
+        <textarea id="phase-match-config" rows="2" spellcheck="false" placeholder="null oppure oggetto Phase"></textarea>
+        <div class="columns">
+          <div><label class="file-label" for="phase-seed">Seed (opzionale)</label><input id="phase-seed" type="number" placeholder="Casuale" /></div>
+          <div><label class="file-label" for="phase-player-count">Numero giocatori</label><input id="phase-player-count" type="number" min="2" max="4" value="2" /></div>
+        </div>
+        <div class="actions"><button id="start-phase-game">Inizializza partita Phase</button><button id="read-phase-actions" class="secondary" disabled>Leggi azioni legali</button><button id="refresh-phase-state" class="secondary" disabled>Aggiorna stato</button><button id="end-phase-game" class="secondary" disabled>Termina partita</button></div>
+        <section class="board-panel"><div class="board-heading"><div><h3>Tavolo Phase</h3><p class="board-note">Vista visuale dei dati esposti dal motore, senza conversioni di regole.</p></div><span class="native-tag">PROIEZIONE NATIVA</span></div><div id="phase-board" class="phase-board" aria-live="polite"><p class="empty-board">Avvia una partita e aggiorna lo stato per visualizzare il tavolo.</p></div></section><div class="game-grid"><section><h3>Stato nativo (riepilogo)</h3><pre id="phase-state-report" class="report">Nessuno stato disponibile.</pre></section><section><h3>Azioni legali</h3><pre id="phase-actions-report" class="report">Le azioni legali appariranno qui.</pre><div id="phase-action-choices" class="action-choices" aria-live="polite"><p>Nessuna azione caricata.</p></div></section></div><details><summary>Dettagli tecnici / risposta completa</summary><pre id="phase-game-report" class="report">Nessuna partita Phase inizializzata.</pre></details>
+        <label class="file-label" for="phase-player-id">Giocatore per le azioni legali (ID numerico)</label>
+        <input id="phase-player-id" type="number" min="0" max="254" value="0" />
+      </section>
+
+      <section class="panel">
+        <h2>2. Database carte Phase</h2>
+        <p>Puoi caricare automaticamente <code>public/phase/card-data.json</code> con il pulsante nella sezione 0, oppure selezionare un JSON compatibile manualmente.</p>
+        <label class="file-label" for="phase-data">Database carte Phase (.json)</label>
+        <input id="phase-data" type="file" accept="application/json,.json" />
+        <button id="run-audit" disabled>Esegui audit di compatibilità</button>
+      </section>
+
+      <section class="panel">
+        <h2>3. Audit del catalogo</h2>
+        <pre id="report" class="report">Carica un database Phase ed esegui l'audit.</pre>
+        <div class="columns">
+          <div><h3>Carte trovate</h3><ul id="matches"><li>In attesa dell'audit.</li></ul></div>
+          <div><h3>Carte mancanti</h3><ul id="missing"><li>In attesa dell'audit.</li></ul></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>4. Crea i due mazzi di prova</h2>
+        <p>Inserisci gli ID Alpha, uno per riga. Puoi indicare la quantità, ad esempio <code>4 LEA-002</code>. Saranno incluse soltanto le carte il cui nome esiste nel database Phase caricato.</p>
+        <label class="file-label" for="deck-list">Mazzo giocatore (ID Alpha)</label>
+        <textarea id="deck-list" rows="5" spellcheck="false" placeholder="4 LEA-002&#10;2 LEA-004&#10;1 LEA-010"></textarea>
+        <label class="file-label" for="opponent-deck-list">Mazzo avversario (ID Alpha)</label>
+        <textarea id="opponent-deck-list" rows="5" spellcheck="false" placeholder="4 LEA-003&#10;2 LEA-005&#10;1 LEA-011"></textarea>
+        <div class="actions"><button id="build-deck" disabled>Crea mazzo comune</button><button id="build-phase-payload" class="secondary" disabled>Genera deck_data Phase</button><button id="export-deck" class="secondary" disabled>Esporta JSON</button></div>
+        <pre id="phase-payload-report" class="report">Il payload Phase verrà generato solo dalle carte trovate in entrambi i cataloghi.</pre>
+      </section>
+
+      <p id="message" class="message" role="status" aria-live="polite">Pronto. Nessun dato esterno viene scaricato automaticamente.</p>
+      <footer>La corrispondenza dei nomi non dimostra compatibilità delle regole, identità della stampa o supporto funzionale delle carte. Il motore Alpha resta l'autorità per le regole storiche. Questa interfaccia sperimentale usa Phase solo come motore alternativo di prova.</footer>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

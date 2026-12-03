@@ -1,0 +1,387 @@
+import cardData from "./data/cards-alpha.json";
+import { CardDatabase } from "./cards/CardDatabase.js";
+import { GameState } from "./engine/GameState.js";
+import { ZoneManager } from "./engine/ZoneManager.js";
+import { TurnManager } from "./engine/TurnManager.js";
+import { ManaManager } from "./engine/ManaManager.js";
+import { GameController } from "./engine/GameController.js";
+import { runDemoAiTurn } from "./engine/DemoAiRunner.js";
+import { CampaignProgression } from "./campaign/CampaignProgression.js";
+import { CampaignShop, BOOSTER_PRICE } from "./campaign/CampaignShop.js";
+import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
+
+const db = new CardDatabase(cardData);
+const campaign = new CampaignProgression();
+const shop = new CampaignShop({ cardDatabase: db });
+let matchRecorded = false;
+const HUMAN = "human";
+const AI = "mountain-keeper";
+let state, zones, turns, mana, controller, deckBuilder;
+let actionBusy = false;
+const $ = (id) => document.getElementById(id);
+const phaseNames = { untap:"STAP", upkeep:"Mantenimento", draw:"Pesca", main:"Fase principale", declare_attackers:"Dichiarazione attaccanti", declare_blockers:"Dichiarazione bloccanti", combat_damage:"Danni da combattimento", discard:"Scarto", end:"Fine turno" };
+const manaSymbols = ["W","U","B","R","G","C"];
+
+function cardId(name) {
+  const card = db.getByName(name)[0];
+  if (!card) throw new Error(`Carta non trovata nel catalogo Alpha: ${name}`);
+  return card.id;
+}
+function buildDeck(landName, creatures) {
+  const ids = [];
+  for (let i=0;i<20;i++) ids.push(cardId(landName));
+  for (const [name,count] of creatures) for (let i=0;i<count;i++) ids.push(cardId(name));
+  if (ids.length !== 40) throw new Error(`Il mazzo ${landName} contiene ${ids.length} carte invece di 40.`);
+  return ids;
+}
+function shuffle(items) {
+  for (let i=items.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [items[i],items[j]]=[items[j],items[i]]; }
+  return items;
+}
+const starterDeck = buildDeck("Forest",[["Llanowar Elves",4],["Grizzly Bears",4],["Elvish Archers",4],["Giant Spider",4],["Craw Wurm",4]]);
+shop.ensureStarterInventory(starterDeck);
+deckBuilder = new DeckBuilder({ cardDatabase: db, shop, initialDeck: starterDeck });
+
+function setupGame() {
+  matchRecorded = false;
+  state = new GameState({ players:[{id:HUMAN,name:"Tu"},{id:AI,name:"Custode della Montagna"}], activePlayerId:HUMAN });
+  zones = new ZoneManager(state,db);
+  mana = new ManaManager(state);
+  turns = new TurnManager(state,{zoneManager:zones,manaManager:mana,clearManaOnPhaseChange:true});
+  controller = new GameController({gameState:state,zoneManager:zones,turnManager:turns,cardDatabase:db,manaManager:mana});
+  const humanDeck = deckBuilder.getDeck();
+  if (!deckBuilder.getValidation().valid) throw new Error("Il mazzo deve contenere esattamente 40 carte valide prima di iniziare il duello.");
+  const aiDeck = buildDeck("Mountain",[["Mons's Goblin Raiders",8],["Hill Giant",4],["Fire Elemental",4],["Shivan Dragon",4]]);
+  for (const id of shuffle(humanDeck)) zones.createInstance(id,HUMAN,"library");
+  for (const id of shuffle(aiDeck)) zones.createInstance(id,AI,"library");
+  // If the edited deck contains Llanowar Elves, keep one in the opening hand for the mana demo.
+  const elfId = state.getPlayer(HUMAN).zones.library.find(id => state.cards[id]?.cardId === cardId("Llanowar Elves"));
+  if (elfId) zones.move(elfId,"hand");
+  while (state.getPlayer(HUMAN).zones.hand.length < 7) zones.move(state.getPlayer(HUMAN).zones.library[0],"hand");
+  for (let i=0;i<7;i++) zones.move(state.getPlayer(AI).zones.library[0],"hand");
+  actionBusy=false;
+  logLines=[];
+  addLog("Partita iniziata. Entrambi i giocatori hanno pescato sette carte.");
+  render();
+}
+let logLines=[];
+function addLog(line) { logLines.unshift(line); logLines=logLines.slice(0,80); }
+function cardLabel(instance) { return db.getById(instance.cardId)?.name ?? instance.cardId; }
+const abilityLabels = {
+  "First strike":"Attacco improvviso", Flying:"Volare", Trample:"Travolgere",
+  Reach:"Raggiungere", Defender:"Difensore", Banding:"Aggregare",
+  Regenerate:"Rigenerare", Heal:"Prevenire danno", Protection:"Protezione",
+  Vigilance:"Vigilanza", Haste:"Rapidità", Landwalk:"Passa-terre",
+  Forestwalk:"Passa-foreste", Swampwalk:"Passa-paludi", Enchant:"Incanta"
+};
+const abilityDescriptions = {
+  "First strike":"Attacco improvviso: questa creatura infligge danno da combattimento prima delle creature senza questa abilità.",
+  Flying:"Volare: può essere bloccata solo da creature con volare o raggiungere.",
+  Trample:"Travolgere: il danno in eccesso può essere assegnato al giocatore in difesa.",
+  Reach:"Raggiungere: può bloccare creature con volare.",
+  Defender:"Difensore: questa creatura non può attaccare.",
+  Banding:"Aggregare: modifica l'assegnazione dei danni in combattimento per le bande.",
+  Regenerate:"Rigenerare: il prossimo evento di distruzione può essere sostituito, secondo le regole applicabili.",
+  Heal:"Prevenire danno: abilità o effetto relativo alla prevenzione/rimozione del danno.",
+  Protection:"Protezione: limita danni, bersagliamento, blocchi e assegnazioni secondo la qualità indicata sulla carta.",
+  Vigilance:"Vigilanza: attaccare non fa TAPpare questa creatura.",
+  Haste:"Rapidità: può attaccare e usare abilità con TAP anche se non è sotto il tuo controllo dall'inizio del turno.",
+  Landwalk:"Passa-terre: non può essere bloccata se il giocatore in difesa controlla la terra indicata.",
+  Forestwalk:"Passa-foreste: non può essere bloccata se il giocatore in difesa controlla una Foresta.",
+  Swampwalk:"Passa-paludi: non può essere bloccata se il giocatore in difesa controlla una Palude.",
+  Enchant:"Incanta: indica il tipo di permanente o oggetto che questa Aura può incantare."
+};
+
+function cardElement(instance, owner) {
+  const def=db.getById(instance.cardId); const isLand=/\bLand\b/i.test(def?.type??"");
+  const node=document.createElement("div");
+  node.className=`game-card ${owner===AI?"red":""} ${isLand?"land":""} ${instance.tapped?"tapped":""}`;
+  node.tabIndex=0;
+  node.setAttribute("role","button");
+  node.setAttribute("aria-label",`Visualizza carta ${def?.name??instance.cardId}`);
+  node.title="Clicca per visualizzare la carta";
+  node.addEventListener("click",()=>openCardPreview(def));
+  node.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openCardPreview(def);}});
+  const name=document.createElement("div"); name.className="card-name"; name.textContent=def?.name??instance.cardId;
+  const type=document.createElement("div"); type.className="card-type"; type.textContent=def?.type??"Carta";
+  const stats=document.createElement("div"); stats.className="card-stats";
+  stats.textContent=/^Creature\b/i.test(def?.type??"")?`${def.power??"?"}/${def.toughness??"?"}`:(def?.manaCost??"");
+  node.append(name,type);
+  const abilities=Array.isArray(def?.abilities)?def.abilities.filter(Boolean):[];
+  if(abilities.length){
+    const abilityList=document.createElement("div"); abilityList.className="card-abilities";
+    for(const ability of abilities){
+      const chip=document.createElement("span"); chip.className="ability-chip";
+      chip.textContent=abilityLabels[ability]??ability;
+      chip.title=abilityDescriptions[ability]??`Abilità: ${ability}`;
+      abilityList.append(chip);
+    }
+    node.append(abilityList);
+  }
+  node.append(stats);
+  if(instance.tapped){const tap=document.createElement("span");tap.textContent="TAP";tap.style.cssText="position:absolute;right:5px;top:5px;font:8px 'DM Mono';color:#fff";node.append(tap);} return node;
+}
+function makeCardPreviewInteractive(node, card, hint="Clicca per visualizzare i dettagli della carta") {
+  node.classList.add("card-preview-trigger");
+  node.tabIndex = 0;
+  node.setAttribute("role", "button");
+  node.setAttribute("aria-label", `Visualizza dettagli di ${card?.name ?? "carta"}`);
+  node.title = hint;
+  node.addEventListener("click", () => openCardPreview(card));
+  node.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openCardPreview(card);
+    }
+  });
+  return node;
+}
+
+function openCardPreview(def) {
+  if(!def)return;
+  const overlay=$("card-preview-overlay");
+  $("card-preview-name").textContent=def.name??"Carta sconosciuta";
+  $("card-preview-cost").textContent=def.manaCost||"Nessun costo di mana";
+  $("card-preview-rarity").textContent=rarityLabel(def.rarity);
+  const creatureStats=$("card-preview-stats");
+  const isCreature=/^Creature\b/i.test(def.type??"");
+  creatureStats.hidden=!isCreature;
+  $("card-preview-pt").textContent=isCreature?`${def.power??"?"}/${def.toughness??"?"}`:"—";
+  const abilities=$("card-preview-abilities");
+  abilities.replaceChildren();
+  const keywords=Array.isArray(def.abilities)?def.abilities.filter(Boolean):[];
+  if(keywords.length){
+    const chips=document.createElement("div");chips.className="preview-ability-chips";
+    for(const ability of keywords){
+      const chip=document.createElement("span");chip.className="ability-chip";
+      chip.textContent=abilityLabels[ability]??ability;
+      chip.title=abilityDescriptions[ability]??`Abilità: ${ability}`;
+      chips.append(chip);
+    }
+    abilities.append(chips);
+  }
+  const rulesText=def.originalText||def.normalizedText||"Nessuna abilità o testo di regole registrato.";
+  const rules=document.createElement("p");rules.className="preview-rules-text";rules.textContent=rulesText;
+  abilities.append(rules);
+  overlay.hidden=false;
+  $("card-preview-close").focus();
+}
+function closeCardPreview(){
+  const overlay=$("card-preview-overlay");
+  overlay.hidden=true;
+}
+
+function renderZone(targetId,playerId,zone) {
+  const target=$(targetId); target.replaceChildren(); const player=state.getPlayer(playerId);
+  const instances=player.zones[zone].map(id=>state.cards[id]).filter(Boolean);
+  // Ordinamento esclusivamente visivo: le terre precedono gli altri permanenti,
+  // mantenendo l'ordine relativo delle carte all'interno dei due gruppi.
+  if(zone==="battlefield") instances.sort((a,b)=>{
+    const aLand=/\bLand\b/i.test(db.getById(a.cardId)?.type??"");
+    const bLand=/\bLand\b/i.test(db.getById(b.cardId)?.type??"");
+    return Number(bLand)-Number(aLand);
+  });
+  if(!instances.length){const empty=document.createElement("span");empty.className="empty";empty.textContent=zone==="hand"?"Mano vuota":"Nessun permanente";target.append(empty);return;}
+  for(const instance of instances) target.append(cardElement(instance,playerId));
+}
+function renderHand() {
+  const target=$("human-hand"); target.replaceChildren(); const hand=zones.getInstances(HUMAN,"hand");
+  $("hand-count").textContent=`${hand.length} carte`;
+  if(!hand.length){const empty=document.createElement("span");empty.className="empty";empty.textContent="Nessuna carta in mano";target.append(empty);return;}
+  for(const instance of hand){const def=db.getById(instance.cardId);const node=cardElement(instance,HUMAN);node.classList.add("hand-card");const cost=document.createElement("div");cost.className="card-cost";cost.textContent=def.manaCost??"—";node.insertBefore(cost,node.children[0]);target.append(node);}
+}
+function renderMana() {
+  const player=state.getPlayer(HUMAN); const target=$("human-mana");target.replaceChildren();let total=0;
+  for(const symbol of manaSymbols){const amount=player.manaPool[symbol]??0;total+=amount;for(let i=0;i<amount;i++){const token=document.createElement("span");token.className=`mana-token ${symbol}`;token.textContent=symbol;target.append(token);}}
+  if(!total) target.textContent="Nessun mana";
+  $("land-count").textContent=`${player.zones.battlefield.filter(id=>/\bLand\b/i.test(db.getById(state.cards[id].cardId)?.type??"")).length} terre sul campo`;
+}
+function actionClass(action){if(["advance_phase","finish_attackers","finish_blockers","pass_priority"].includes(action.type))return "phase";if(["declare_attacker","declare_blocker","finish_attackers","finish_blockers"].includes(action.type))return "combat";return "secondary";}
+function renderActions(){
+  const target=$("legal-actions");target.replaceChildren();
+  if(state.status!=="in_progress"){$("action-count").textContent="Partita conclusa";const p=document.createElement("p");p.className="empty";p.textContent=state.winnerId===HUMAN?"Hai vinto!":"Il Custode della Montagna ha vinto.";target.append(p);return;}
+  const actions=controller.getLegalActions(HUMAN);$("action-count").textContent=`${actions.length} azioni`;
+  if(!actions.length){const p=document.createElement("p");p.className="empty";p.textContent="Nessuna azione disponibile in questo momento.";target.append(p);return;}
+  for(const action of actions){const button=document.createElement("button");button.className=`action-button ${actionClass(action)}`;button.textContent=action.label??action.type;button.disabled=actionBusy;button.addEventListener("click",()=>performHumanAction(action));target.append(button);}
+}
+function rarityLabel(rarity) { return ({ common:"Comune", uncommon:"Non comune", rare:"Rara" })[rarity] ?? rarity ?? "—"; }
+function deckErrorMessage(reason) {
+  return ({ deck_full:"Il mazzo contiene già 40 carte.", not_owned:"Non possiedi altre copie di questa carta.", copy_limit:"Sono consentite al massimo quattro copie delle carte non-terra base.", not_in_deck:"Questa carta non è presente nel mazzo.", unknown_card:"Carta non riconosciuta." })[reason] ?? "Operazione non valida.";
+}
+function renderDeckEditor() {
+  const validation = deckBuilder.getValidation();
+  $("deck-size").textContent = `${validation.count}/${DECK_SIZE}`;
+  $("deck-progress").style.width = `${Math.min(100, validation.count / DECK_SIZE * 100)}%`;
+  $("deck-validation").textContent = validation.valid
+    ? "Mazzo valido: pronto per il prossimo duello."
+    : `Mancano ${validation.remaining} carte per completare il mazzo.`;
+  $("deck-validation").className = validation.valid ? "deck-validation valid" : "deck-validation";
+  const deckTarget = $("deck-list");
+  deckTarget.replaceChildren();
+  const entries = deckBuilder.getDeckEntries();
+  if (!entries.length) {
+    const empty = document.createElement("span"); empty.className = "empty"; empty.textContent = "Il mazzo è vuoto."; deckTarget.append(empty);
+  }
+  for (const entry of entries) {
+    const row = document.createElement("div"); row.className = "deck-entry";
+    const details = document.createElement("div"); details.className = "deck-entry-details";
+    const name = document.createElement("strong"); name.textContent = entry.card.name;
+    const meta = document.createElement("span"); meta.textContent = `${entry.card.type}${isBasicLand(entry.card) ? " · Terra base" : ""}`;
+    details.append(name, meta);
+    makeCardPreviewInteractive(details, entry.card);
+    const quantity = document.createElement("b"); quantity.textContent = `×${entry.count}`;
+    const remove = document.createElement("button"); remove.type = "button"; remove.className = "deck-control remove"; remove.textContent = "−"; remove.title = `Rimuovi ${entry.card.name}`;
+    remove.addEventListener("click", () => { deckBuilder.removeCard(entry.cardId); $("deck-feedback").textContent = "Carta rimossa dal mazzo."; render(); });
+    row.append(details, quantity, remove); deckTarget.append(row);
+  }
+
+  const availableTarget = $("deck-collection");
+  availableTarget.replaceChildren();
+  const query = $("deck-search").value.trim().toLocaleLowerCase("it");
+  const inventory = shop.getInventory().filter(entry => !query || entry.card.name.toLocaleLowerCase("it").includes(query) || entry.card.type.toLocaleLowerCase("it").includes(query));
+  if (!inventory.length) {
+    const empty = document.createElement("span"); empty.className = "empty"; empty.textContent = "Nessuna carta corrisponde alla ricerca."; availableTarget.append(empty);
+  }
+  for (const entry of inventory) {
+    const inDeck = deckBuilder.getCount(entry.cardId);
+    const basic = isBasicLand(entry.card);
+    const row = document.createElement("div"); row.className = "deck-entry available";
+    const details = document.createElement("div"); details.className = "deck-entry-details";
+    const name = document.createElement("strong"); name.textContent = entry.card.name;
+    const meta = document.createElement("span"); meta.textContent = `${entry.card.type} · possedute ${entry.count} · nel mazzo ${inDeck}${basic ? " · terra base" : ""}`;
+    details.append(name, meta);
+    makeCardPreviewInteractive(details, entry.card);
+    const add = document.createElement("button"); add.type = "button"; add.className = "deck-control add"; add.textContent = "+"; add.title = `Aggiungi ${entry.card.name}`;
+    add.disabled = validation.count >= DECK_SIZE || inDeck >= entry.count || (!basic && inDeck >= 4);
+    add.addEventListener("click", () => {
+      const result = deckBuilder.addCard(entry.cardId);
+      $("deck-feedback").textContent = result.ok ? `${entry.card.name} aggiunta al mazzo.` : deckErrorMessage(result.reason);
+      render();
+    });
+    row.append(details, add); availableTarget.append(row);
+  }
+}
+
+function renderShop() {
+  const profile = campaign.getProfile();
+  $("shop-credits").textContent = String(profile.credits);
+  $("buy-booster").disabled = profile.credits < BOOSTER_PRICE;
+  $("buy-booster").onclick = () => {
+    const result = shop.buyBooster(campaign);
+    if (!result.ok) { addLog("Negozio: crediti insufficienti per acquistare un booster."); render(); return; }
+    const names = result.cards.map(card => card.name);
+    $("booster-result").textContent = `Booster aperto (${result.cards.length} carte): ${names.join(" · ")}`;
+    addLog(`Negozio: booster acquistato per ${result.price} crediti (${result.cards.length} carte aggiunte alla collezione).`);
+    render();
+  };
+  const offersTarget = $("single-offers");
+  offersTarget.replaceChildren();
+  for (const offer of shop.getOffers()) {
+    const row = document.createElement("div"); row.className = "single-offer";
+    const details = document.createElement("div"); details.className = "single-offer-details";
+    const name = document.createElement("strong"); name.textContent = offer.card.name;
+    const meta = document.createElement("span"); meta.textContent = `${rarityLabel(offer.card.rarity)} · ${offer.card.type}`;
+    details.append(name, meta);
+    makeCardPreviewInteractive(details, offer.card);
+    const buy = document.createElement("button"); buy.className = "shop-buy small"; buy.textContent = `${offer.price} cr`; buy.disabled = profile.credits < offer.price;
+    buy.addEventListener("click", () => {
+      const result = shop.buySingle(offer.id, campaign);
+      if (!result.ok) { addLog("Negozio: crediti insufficienti o offerta non più disponibile."); render(); return; }
+      addLog(`Negozio: acquistata ${result.card.name} per ${result.price} crediti.`);
+      render();
+    });
+    row.append(details, buy); offersTarget.append(row);
+  }
+  const inventory = shop.getInventory();
+  $("collection-count").textContent = `${shop.getCollectionSize()} carte · ${inventory.length} nomi`;
+  const collectionTarget = $("collection-list"); collectionTarget.replaceChildren();
+  if (!inventory.length) {
+    const empty = document.createElement("span"); empty.className = "empty"; empty.textContent = "Non possiedi ancora carte aggiuntive."; collectionTarget.append(empty);
+  } else {
+    for (const entry of inventory) {
+      const item = document.createElement("div"); item.className = "collection-card";
+      const name = document.createElement("strong"); name.textContent = entry.card.name;
+      const meta = document.createElement("span"); meta.textContent = `${rarityLabel(entry.card.rarity)} · ${entry.card.type}`;
+      const count = document.createElement("b"); count.textContent = `×${entry.count}`;
+      item.append(name, meta, count);
+      makeCardPreviewInteractive(item, entry.card);
+      collectionTarget.append(item);
+    }
+  }
+  renderDeckEditor();
+}
+
+function render(){
+  if(!state)return;
+  const human=state.getPlayer(HUMAN),ai=state.getPlayer(AI);
+  if(state.status!=="in_progress"&&!matchRecorded){
+    matchRecorded=true;
+    const result=campaign.recordMatch({playerWon:state.winnerId===HUMAN});
+    addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
+  }
+  const profile=campaign.getProfile();
+  $("campaign-credits").textContent=String(profile.credits);
+  $("campaign-wins").textContent=String(profile.victories);
+  $("campaign-losses").textContent=String(profile.defeats);
+  $("campaign-matches").textContent=String(profile.completedMatches);
+  $("turn-number").textContent=String(state.turn.number);$("phase-name").textContent=phaseNames[state.turn.phase]??state.turn.phase;
+  $("active-player").textContent=state.turn.activePlayerId===HUMAN?"Tu":"Custode";
+  $("priority-player").textContent=state.priority.open?(state.priority.playerId===HUMAN?"Tu":"Custode"):"—";
+  $("human-life").textContent=human.life;$("ai-life").textContent=ai.life;
+  $("ai-hand-count").textContent=ai.zones.hand.length;$("ai-library-count").textContent=ai.zones.library.length;
+  renderZone("human-battlefield",HUMAN,"battlefield");renderZone("ai-battlefield",AI,"battlefield");renderHand();renderMana();renderActions();
+  const stack=state.priority.stack;$("stack-indicator").textContent=stack.length?`Pila: ${stack.length} oggetto/i`:"Pila vuota";
+  $("game-status").textContent=state.status==="in_progress"?"Partita in corso":(state.winnerId===HUMAN?"Vittoria":"Sconfitta");
+  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?"Hai sconfitto il Custode della Montagna. Ricompensa: 10 crediti.":"Il Custode della Montagna ha vinto. I tuoi crediti sono conservati."):(state.priority.open?`Priorità: ${state.priority.playerId===HUMAN?"tu" : "avversario"}`:`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":"Custode"}.`);
+  const log=$("game-log");log.replaceChildren();for(const line of logLines){const li=document.createElement("li");li.textContent=line;log.append(li);}
+  renderShop();
+}
+function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata"};return names[event.type]??event.type;}
+function dispatch(playerId,action){const result=controller.dispatch(playerId,action);if(!result.ok){addLog(`Azione rifiutata: ${result.error?.message??"errore"}`);return false;}for(const event of result.events??[])addLog(`${playerId===HUMAN?"Tu":"Custode"}: ${eventDescription(event)}`);return true;}
+function performHumanAction(action){if(actionBusy||state.status!=="in_progress")return;actionBusy=true;const ok=dispatch(HUMAN,action);actionBusy=false;if(ok){render();runAi();}else render();}
+function chooseAiAction(actions){
+  const find=type=>actions.find(a=>a.type===type);
+  if(state.priority.open&&state.priority.playerId===AI)return find("pass_priority");
+  if(state.turn.phase==="declare_attackers")return null;
+  if(state.turn.phase==="declare_blockers"&&state.getOpponent(state.turn.activePlayerId).id===AI){return find("finish_blockers");}
+  if(state.pendingUpkeep.length){return find("pay_upkeep")??find("decline_upkeep");}
+  if(state.turn.phase==="discard"){
+    const discard=find("discard_card");
+    if(discard)return discard;
+    // Hand size is already legal: skip the optional discard phase.
+  }
+  if(state.turn.phase==="main"){
+    const land=find("play_land");if(land)return land;
+    const tap=find("tap_basic_land_for_mana");if(tap)return tap;
+    const cast=actions.filter(a=>a.type==="cast_permanent").sort((a,b)=>manaValue(b.manaCost)-manaValue(a.manaCost))[0];if(cast)return cast;
+  }
+  return find("advance_phase");
+}
+function manaValue(cost=""){return [...String(cost).matchAll(/\{(\d+|[WUBRGC])\}/g)].reduce((n,m)=>n+(Number(m[1])||1),0);}
+function runAi(){
+  if(!state||state.status!=="in_progress"||actionBusy)return;
+  actionBusy=true;
+  try{
+    const result=runDemoAiTurn({
+      state, controller, aiPlayerId:AI, humanPlayerId:HUMAN, dispatch,
+      chooseAiAction
+    });
+    if(result.reason==="human_response_required") addLog("Priorità a te: puoi rispondere con una magia istantanea o un'abilità, oppure passare.");
+    if(result.reason==="human_blockers_required") addLog("Dichiara i bloccanti oppure conferma senza bloccare.");
+  }finally{actionBusy=false;render();}
+}
+function startNewDuel() {
+  const validation = deckBuilder.getValidation();
+  if (!validation.valid) {
+    $("deck-feedback").textContent = `Impossibile iniziare: il mazzo deve contenere ${DECK_SIZE} carte. Attualmente ${validation.count}.`;
+    $("deck-editor").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  setupGame();
+}
+$("restart-game").addEventListener("click",startNewDuel);
+$("deck-search").addEventListener("input",renderDeckEditor);
+$("card-preview-close").addEventListener("click",closeCardPreview);
+$("card-preview-overlay").addEventListener("click",event=>{if(event.target.id==="card-preview-overlay")closeCardPreview();});
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!$("card-preview-overlay").hidden)closeCardPreview();});
+setupGame();

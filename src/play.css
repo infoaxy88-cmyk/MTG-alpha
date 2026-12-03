@@ -1,0 +1,98 @@
+:root{color-scheme:dark;--bg:#101813;--panel:#19241d;--panel2:#202e25;--line:#35463a;--text:#edf3e9;--muted:#a3b09f;--gold:#d4b46a;--green:#85b58a;--red:#d78c75}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#2d4432 0,var(--bg) 55%);color:var(--text);font-family:Manrope,system-ui,sans-serif}.game-shell{max-width:1180px;margin:auto;padding:28px 22px 40px}.topbar,.top-actions,.match-strip,.player-heading,.player-heading>div,.controls-heading,.mana-row,.hand-heading,footer{display:flex;align-items:center;justify-content:space-between;gap:16px}.topbar{margin-bottom:20px}.eyebrow,.muted,.zone-label,.life small{font:500 10px 'DM Mono',monospace;letter-spacing:.14em;color:var(--muted)}h1{font-size:clamp(28px,5vw,46px);letter-spacing:.08em;margin:4px 0}h1 span{color:var(--gold)}.subhead{margin:0;color:var(--muted);font-size:13px}.status-pill{border:1px solid var(--line);border-radius:99px;padding:8px 12px;color:var(--green);font:11px 'DM Mono',monospace}button{font:600 12px Manrope,sans-serif;border:1px solid #6d8d70;border-radius:8px;background:#37543b;color:white;padding:10px 14px;cursor:pointer;transition:.15s}button:hover{background:#496c4d;transform:translateY(-1px)}button:disabled{opacity:.35;cursor:not-allowed;transform:none}.quiet{background:transparent;border-color:var(--line);color:var(--muted)}.match-strip{background:#17221a;border:1px solid var(--line);border-radius:12px;padding:13px 18px;margin-bottom:16px}.match-strip>div{display:grid;gap:3px}.match-strip strong{font:500 13px 'DM Mono',monospace}.opponent-zone,.player-zone,.controls-panel{background:linear-gradient(145deg,#1b2820,#17221b);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}.player-heading{margin-bottom:16px}.player-heading>div{justify-content:flex-start}.player-heading h2{font-size:15px;margin:0 0 3px}.player-heading p{font-size:11px;color:var(--muted);margin:0}.avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-weight:800}.enemy{background:#633b30;color:#ffd2bd}.hero{background:#345b3c;color:#d9f5d6}.life{display:flex;align-items:baseline;gap:7px}.life span{font:500 30px 'DM Mono',monospace;color:var(--gold)}.zone-row{display:flex;gap:16px;align-items:flex-start}.zone-label{min-width:145px;padding-top:12px}.card-row,.hand-row{display:flex;gap:9px;flex-wrap:wrap;min-height:84px;flex:1}.game-card{width:116px;min-height:82px;padding:9px;border-radius:8px;border:1px solid #65745e;background:linear-gradient(150deg,#526746,#293c2d);box-shadow:0 4px 12px #0005;display:flex;flex-direction:column;justify-content:space-between;position:relative}.game-card.red{background:linear-gradient(150deg,#86503b,#482c28);border-color:#a66a4f}.game-card.land{background:linear-gradient(150deg,#5a6547,#303b2b)}.game-card .card-name{font-size:10px;line-height:1.25;font-weight:800}.game-card .card-type{font-size:8px;color:#d4ddce;line-height:1.2}.game-card .card-stats{align-self:flex-end;font:10px 'DM Mono',monospace;color:#f1d58a}.game-card.tapped{transform:rotate(3deg);opacity:.62;filter:saturate(.6)}.empty{color:#718072;font-size:12px;padding:18px 0}.opponent-hidden{margin:8px 0 0 161px;color:var(--muted);font:10px 'DM Mono',monospace}.center-line{display:flex;align-items:center;justify-content:center;gap:18px;padding:13px;margin:12px 0;background:#111b14;border:1px dashed #455b48;border-radius:10px;color:var(--gold);font-size:12px;text-align:center}.center-line span:first-child{font:10px 'DM Mono',monospace;color:var(--muted)}.mana-row{justify-content:flex-start;margin:12px 0 18px}.mana-pool{display:flex;gap:6px;flex-wrap:wrap}.mana-help{font-size:10px;color:var(--muted);margin-left:auto}.mana-token{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;font:11px 'DM Mono',monospace;background:#d7dfc8;color:#263126;border:1px solid #fff8}.mana-token.W{background:#f2e9c9}.mana-token.U{background:#8eb9db}.mana-token.B{background:#8c8793;color:white}.mana-token.R{background:#d78c75}.mana-token.G{background:#8eb78b}.hand-heading{margin-bottom:8px}.hand-row{min-height:125px}.hand-card{width:132px;min-height:116px;cursor:default}.hand-card .card-cost{font:10px 'DM Mono',monospace;color:#f4d98d}.controls-panel{padding:18px}.controls-heading h2{font-size:17px;margin:3px 0 0}.action-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.action-button{background:#304b34;border-color:#58795a;min-height:38px}.action-button.phase{background:#5b4930;border-color:#8b7047}.action-button.combat{background:#533a34;border-color:#81574a}.action-button.secondary{background:#26332a;border-color:#455849}.log-panel{margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font-size:12px}.log-panel summary{cursor:pointer}.log-panel ol{max-height:180px;overflow:auto;padding-left:22px;line-height:1.8}.log-panel li{font-family:'DM Mono',monospace;font-size:10px}footer{margin-top:20px;color:var(--muted);font-size:10px}footer a{color:var(--green);text-decoration:none}@media(max-width:680px){.game-shell{padding:18px 12px}.topbar{align-items:flex-start;flex-direction:column}.top-actions{width:100%;justify-content:space-between}.match-strip{display:grid;grid-template-columns:repeat(2,1fr);row-gap:12px}.zone-row{display:block}.zone-label{display:block;margin-bottom:8px}.opponent-hidden{margin-left:0}.game-card{width:104px}.hand-card{width:calc(50% - 6px);max-width:145px}.mana-row{align-items:flex-start;flex-direction:column;gap:8px}.mana-help{margin-left:0}.center-line{flex-direction:column;gap:5px}}
+
+/* Abilità delle carte: sempre visibili su campo e in mano. */
+.card-abilities{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;max-height:34px;overflow:hidden}
+.ability-chip{display:inline-flex;align-items:center;border:1px solid #e4d29a88;border-radius:4px;padding:2px 4px;background:#1a261dcc;color:#ffe7a8;font:600 7px/1.15 'DM Mono',monospace;letter-spacing:-.02em;max-width:100%;overflow-wrap:anywhere}
+.game-card .card-stats{margin-top:auto}
+.hand-card .card-abilities{max-height:42px}
+@media(max-width:680px){.ability-chip{font-size:6px;padding:2px 3px}}
+
+/* v0.42 — pannello laterale persistente e riepilogo punti vita. */
+.game-shell{max-width:1540px}
+.game-layout{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:16px;align-items:stretch}
+.game-main{min-width:0}
+.game-sidebar{position:sticky;top:14px;align-self:start;z-index:5}
+.game-sidebar .match-strip{display:grid;grid-template-columns:1fr;gap:13px;margin:0 0 14px;padding:16px}
+.game-sidebar .match-strip>div{gap:4px}
+.game-sidebar .match-strip strong{font-size:14px}
+.life-summary{background:linear-gradient(145deg,#1b2820,#17221b);border:1px solid var(--line);border-radius:14px;padding:15px}
+.life-summary h2{font:500 10px 'DM Mono',monospace;letter-spacing:.14em;color:var(--muted);margin:0 0 13px}
+.life-summary-player{display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:9px;align-items:center;padding:10px 0;border-top:1px solid #35463a}
+.life-avatar{grid-row:span 2;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-weight:800}
+.life-player-name{font-size:11px;line-height:1.25;color:var(--text)}
+.life-summary-player .life{grid-column:2;gap:6px;margin-top:3px}
+.life-summary-player .life span{font-size:26px}
+.life-summary-player .life small{font-size:9px}
+@media(max-width:900px){.game-layout{grid-template-columns:minmax(0,1fr) 220px;gap:12px}.game-shell{padding-left:14px;padding-right:14px}}
+@media(max-width:680px){
+  .game-layout{grid-template-columns:1fr;gap:12px}
+  .game-sidebar{position:sticky;top:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;z-index:10;background:#101813ed;padding:6px 0;backdrop-filter:blur(10px)}
+  .game-sidebar .match-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:10px}
+  .game-sidebar .match-strip strong{font-size:11px}
+  .life-summary{padding:10px}
+  .life-summary h2{margin-bottom:5px}
+  .life-summary-player{grid-template-columns:23px minmax(0,1fr);column-gap:6px;padding:5px 0}
+  .life-avatar{width:23px;height:23px;font-size:11px}
+  .life-player-name{font-size:9px}
+  .life-summary-player .life span{font-size:19px}
+  .life-summary-player .life small{font-size:8px}
+}
+
+/* Campaign progression panel */
+.campaign-summary{background:var(--panel,#1a251e);border:1px solid #35463a;border-radius:12px;padding:14px;margin-bottom:12px}
+.campaign-summary h2{font:700 10px 'DM Mono',monospace;letter-spacing:1.5px;color:var(--muted,#9ba99d);margin:0 0 12px}
+.campaign-credits{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid #35463a;border-bottom:1px solid #35463a;font-size:11px;color:var(--muted,#9ba99d)}
+.campaign-credits strong{font:700 25px 'DM Mono',monospace;color:#e5c76b}
+.campaign-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:11px 0 7px}
+.campaign-stats div{display:grid;gap:3px;text-align:center}
+.campaign-stats strong{font:700 17px 'DM Mono',monospace;color:var(--text,#e8eee8)}
+.campaign-stats span{font-size:9px;color:var(--muted,#9ba99d)}
+.campaign-summary p{font-size:9px;line-height:1.45;color:var(--muted,#9ba99d);margin:5px 0 0}
+@media(max-width:680px){.campaign-summary{grid-column:1/-1;margin:0;padding:9px 10px}.campaign-summary h2{margin-bottom:5px}.campaign-credits{padding:5px 0}.campaign-credits strong{font-size:19px}.campaign-stats{padding:5px 0 2px}.campaign-stats strong{font-size:14px}.campaign-summary p{display:none}}
+
+/* v0.44 — negozio casuale e collezione persistente. */
+.shop-panel{background:linear-gradient(145deg,#1b2820,#17221b);border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 14px}
+.shop-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:16px}
+.shop-heading h2{font-size:19px;margin:3px 0 5px}.shop-intro,.shop-section p,.shop-footnote{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
+.shop-wallet{min-width:100px;text-align:right;display:grid;gap:2px}.shop-wallet span{font:10px 'DM Mono',monospace;letter-spacing:1px;color:var(--muted)}.shop-wallet strong{font:700 25px 'DM Mono',monospace;color:#e5c76b}.shop-wallet small{font-size:9px;color:var(--muted)}
+.shop-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:12px}
+.shop-section,.collection-section{border:1px solid #35463a;border-radius:10px;padding:13px;background:#111b14}
+.shop-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}.shop-section-heading h3{font-size:13px;margin:0}.shop-price{font:10px 'DM Mono',monospace;color:#e5c76b;white-space:nowrap}
+.shop-buy{margin-top:11px;background:#53643a;border-color:#87965a}.shop-buy.small{margin:0;padding:7px 9px;min-width:65px;font-size:10px}
+.single-offers{display:grid;gap:7px}.single-offer{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #35463a;padding-top:7px}.single-offer-details{display:grid;gap:3px;min-width:0}.single-offer-details strong{font-size:11px}.single-offer-details span{font-size:9px;color:var(--muted)}
+.shop-footnote{font-size:9px;margin-top:9px}.booster-result{font-size:9px;line-height:1.5;color:#e5c76b;margin-top:9px;max-height:105px;overflow:auto}
+.collection-section{margin-top:12px}.collection-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px;max-height:230px;overflow:auto}.collection-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:7px 8px;border-radius:6px;background:#1a281e;border:1px solid #35463a}.collection-card strong{font-size:10px;overflow-wrap:anywhere}.collection-card span{font-size:8px;color:var(--muted)}.collection-card b{grid-column:2;grid-row:1/3;align-self:center;color:#e5c76b;font:11px 'DM Mono',monospace}
+@media(max-width:680px){.shop-panel{padding:12px}.shop-grid{grid-template-columns:1fr}.shop-heading h2{font-size:16px}.shop-wallet{min-width:75px}.collection-list{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+
+/* v0.45 — editor del mazzo collegato alla collezione posseduta. */
+.deck-editor{margin-top:14px;padding:15px;border:1px solid #536a50;border-radius:11px;background:linear-gradient(145deg,#17251b,#111b14)}
+.deck-editor-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.deck-editor-heading h3{font-size:15px;margin:3px 0 5px}.deck-size{display:grid;gap:2px;text-align:right;min-width:55px}.deck-size strong{font:700 23px 'DM Mono',monospace;color:var(--gold)}.deck-size span{font-size:9px;color:var(--muted)}
+.deck-progress-track{height:6px;border-radius:99px;background:#0b120d;overflow:hidden;margin:12px 0 7px}.deck-progress-fill{height:100%;width:100%;background:#83b77f;transition:width .15s ease}.deck-validation,.deck-feedback{font-size:10px;color:#e5c76b;margin:5px 0}.deck-validation.valid{color:#91c78e}.deck-feedback{color:var(--muted);min-height:14px}
+.deck-builder-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}.deck-builder-column{min-width:0;border:1px solid #35463a;border-radius:9px;padding:10px;background:#101912}.deck-builder-column h4{font-size:11px;margin:0}.deck-list{display:grid;gap:5px;max-height:300px;overflow:auto}.deck-entry{display:grid;grid-template-columns:minmax(0,1fr) auto 27px;align-items:center;gap:7px;padding:6px 7px;border:1px solid #35463a;border-radius:6px;background:#1a281e}.deck-entry.available{grid-template-columns:minmax(0,1fr) 27px}.deck-entry-details{display:grid;gap:2px;min-width:0}.deck-entry-details strong{font-size:10px;overflow-wrap:anywhere}.deck-entry-details span{font-size:8px;color:var(--muted);overflow-wrap:anywhere}.deck-entry>b{font:10px 'DM Mono',monospace;color:var(--gold)}.deck-control{width:26px;height:26px;padding:0;border-radius:6px;font:700 16px 'DM Mono',monospace}.deck-control.remove{background:#533a34;border-color:#81574a}.deck-control.add{background:#304b34;border-color:#58795a}.deck-search{width:100%;margin:0 0 8px;padding:8px 9px;border-radius:6px;border:1px solid #455849;background:#0e1711;color:var(--text);font:10px Manrope,sans-serif}.deck-search::placeholder{color:#718072}
+@media(max-width:680px){.deck-editor{padding:10px}.deck-builder-grid{grid-template-columns:1fr}.deck-editor-heading h3{font-size:14px}.deck-list{max-height:230px}}
+
+/* v0.47 — anteprima ingrandita delle carte. */
+.game-card{cursor:zoom-in;transition:transform .16s ease,box-shadow .16s ease}
+.game-card:hover,.game-card:focus-visible{z-index:3;transform:translateY(-3px) scale(1.025);box-shadow:0 7px 20px #0008;outline:1px solid var(--gold)}
+.game-card.tapped:hover,.game-card.tapped:focus-visible{transform:rotate(3deg) translateY(-3px) scale(1.025)}
+.card-preview-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:18px;background:#050906d9;backdrop-filter:blur(5px)}
+.card-preview-overlay[hidden]{display:none}
+.card-preview-dialog{position:relative;width:min(460px,100%);max-height:min(80vh,680px);overflow:auto;padding:26px;border:1px solid #71815d;border-radius:16px;background:linear-gradient(155deg,#263a2a,#111b14 75%);box-shadow:0 22px 80px #000b}
+.card-preview-close{position:absolute;right:13px;top:13px;width:34px;height:34px;padding:0;border-radius:50%;font-size:23px;line-height:1;background:#26352a;border-color:#53684e}
+.card-preview-dialog>.eyebrow{margin:0 0 7px;color:var(--gold)}
+.card-preview-dialog h2{margin:0 40px 20px 0;font-size:clamp(22px,5vw,30px);line-height:1.15}
+.card-preview-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:22px}
+.card-preview-meta>div{display:grid;gap:7px;padding:12px;border:1px solid #455b48;border-radius:9px;background:#0d1710}
+.card-preview-meta span,.card-preview-ability-section h3{font:10px 'DM Mono',monospace;letter-spacing:.12em;color:var(--muted)}
+.card-preview-meta strong{font:600 17px 'DM Mono',monospace;color:#f1d58a;overflow-wrap:anywhere}
+.card-preview-ability-section h3{margin:0 0 10px}
+.preview-ability-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.preview-ability-chips .ability-chip{font-size:10px;padding:5px 8px}
+.preview-rules-text{margin:0;padding:13px;border-left:3px solid var(--gold);border-radius:0 7px 7px 0;background:#0d1710;color:#e3eadf;font-size:13px;line-height:1.65;white-space:pre-line}
+.card-preview-hint{margin:16px 0 0;color:var(--muted);font-size:10px;text-align:center}
+@media(max-width:680px){.card-preview-dialog{padding:22px 17px}.card-preview-meta strong{font-size:15px}}
+
+/* Anteprima carta condivisa da partita, negozio, collezione ed editor mazzo. */
+.card-preview-trigger{cursor:pointer;transition:border-color .15s ease,background-color .15s ease,transform .15s ease}
+.card-preview-trigger:hover{border-color:#b9a36a;background-color:#263a2a}
+.card-preview-trigger:focus-visible{outline:2px solid #e5c76b;outline-offset:2px}

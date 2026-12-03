@@ -1,0 +1,11 @@
+import { describe,it,expect } from "vitest";
+import { GameState } from "../src/engine/GameState.js";
+import { PriorityManager,StackResolverRegistry } from "../src/engine/PriorityManager.js";
+function setup(){const state=new GameState({players:[{id:"p1"},{id:"p2"}],activePlayerId:"p1"});const registry=new StackResolverRegistry();return {state,registry,priority:new PriorityManager(state,{resolverRegistry:registry})};}
+describe("PriorityManager",()=>{
+ it("alterna la priorità",()=>{const {priority}=setup();priority.openWindow("response","p1");expect(priority.getLegalActions("p1")).toHaveLength(1);expect(priority.getLegalActions("p2")).toHaveLength(0);priority.pass("p1");expect(priority.getLegalActions("p2")).toHaveLength(1);});
+ it("chiude una finestra vuota dopo due passaggi",()=>{const {state,priority}=setup();priority.openWindow("response");priority.pass("p1");expect(priority.pass("p2").status).toBe("priority_window_closed");expect(state.priority.open).toBe(false);});
+ it("risolve LIFO e assegna priorità al controllore dell'oggetto",()=>{const {state,registry,priority}=setup();const order=[];registry.register("effect",(item,{state})=>{order.push(item.payload.v);state.getPlayer("p1").life-=item.payload.d;return [{type:"resolved"}];});priority.openWindow("response","p1");priority.addToStack("p1","effect",{v:"A",d:2});priority.addToStack("p2","effect",{v:"B",d:3});priority.pass("p1");const r=priority.pass("p2");expect(r.status).toBe("stack_item_resolved");expect(order).toEqual(["B"]);expect(state.getPlayer("p1").life).toBe(17);expect(state.priority.playerId).toBe("p2");});
+ it("rifiuta chi non ha priorità",()=>{const {priority}=setup();priority.openWindow("response","p1");expect(()=>priority.pass("p2")).toThrow("Il giocatore non ha la priorità.");});
+ it("ripristina lo stato quando un resolver fallisce",()=>{const {state,registry,priority}=setup();registry.register("broken",()=>{state.getPlayer("p1").life=1;throw Error("failure");});priority.openWindow("response");priority.addToStack("p1","broken");priority.pass("p2");expect(()=>priority.pass("p1")).toThrow("failure");expect(state.getPlayer("p1").life).toBe(20);expect(state.priority.stack).toHaveLength(1);expect(state.priority.playerId).toBe("p1");});
+});

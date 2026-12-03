@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#101813" />
+  <title>Magic Alpha — Duello</title>
+  <link rel="stylesheet" href="./src/play.css" />
+</head>
+<body>
+  <main class="game-shell">
+    <header class="topbar">
+      <div><p class="eyebrow">LIMITED EDITION ALPHA · PROTOTIPO GIOCABILE</p><h1>MAGIC <span>ALPHA</span></h1><p class="subhead">Duello contro il Custode della Montagna</p></div>
+      <div class="top-actions"><span id="game-status" class="status-pill">Preparazione partita</span><button id="restart-game" class="quiet">Nuovo duello</button></div>
+    </header>
+    <div class="game-layout">
+      <div class="game-main">
+    <section class="opponent-zone">
+      <div class="player-heading"><div><span class="avatar enemy">C</span><div><h2>Custode della Montagna</h2><p id="ai-summary">Avversario automatico · Rosso</p></div></div></div>
+      <div class="zone-row"><div class="zone-label">CAMPO DI BATTAGLIA</div><div id="ai-battlefield" class="card-row"><span class="empty">Nessun permanente</span></div></div>
+      <div class="opponent-hidden"><span id="ai-hand-count">7</span> carte in mano <span>·</span> <span id="ai-library-count">33</span> nel grimorio</div>
+    </section>
+    <section class="center-line"><span id="stack-indicator">Pila vuota</span><span id="game-message">La partita è pronta. Gioca una terra per iniziare.</span></section>
+    <section class="player-zone">
+      <div class="player-heading"><div><span class="avatar hero">U</span><div><h2>Il tuo grimorio</h2><p>Verde · Giocatore</p></div></div></div>
+      <div class="zone-row"><div class="zone-label">CAMPO DI BATTAGLIA</div><div id="human-battlefield" class="card-row"><span class="empty">Gioca le tue prime carte</span></div></div>
+      <div class="mana-row"><span class="zone-label">RISERVA DI MANA</span><div id="human-mana" class="mana-pool">Nessun mana</div><span id="land-count" class="muted"></span><span class="mana-help">Una Foresta produce {G}; {1}{G} richiede 2 mana totali.</span></div>
+      <div class="hand-heading"><div class="zone-label">LA TUA MANO</div><span id="hand-count" class="muted"></span></div>
+      <div id="human-hand" class="hand-row"><span class="empty">La mano apparirà qui</span></div>
+    </section>
+    <section class="controls-panel">
+      <div class="controls-heading"><div><p class="eyebrow">CENTRO COMANDI</p><h2>Azioni disponibili</h2></div><span id="action-count" class="muted"></span></div>
+      <div id="legal-actions" class="action-list"><p class="empty">Caricamento delle azioni…</p></div>
+      <details class="log-panel"><summary>Registro della partita</summary><ol id="game-log"></ol></details>
+    </section>
+    <section class="shop-panel" aria-label="Negozio e collezione">
+      <div class="shop-heading"><div><p class="eyebrow">TRA UN DUELLO E L'ALTRO</p><h2>Negozio e collezione</h2><p class="shop-intro">Spendi i crediti guadagnati per acquistare carte singole o aprire booster casuali.</p></div><div class="shop-wallet"><span>PORTAFOGLIO</span><strong id="shop-credits">0</strong><small>crediti</small></div></div>
+      <div class="shop-grid">
+        <section class="shop-section">
+          <div class="shop-section-heading"><h3>Booster Alpha</h3><span class="shop-price">15 crediti</span></div>
+          <p>15 carte casuali: 1 rara, 3 non comuni e 11 comuni.</p>
+          <button id="buy-booster" class="shop-buy">Acquista booster</button>
+          <div id="booster-result" class="booster-result" aria-live="polite">Nessun booster aperto.</div>
+        </section>
+        <section class="shop-section">
+          <div class="shop-section-heading"><h3>Carte in offerta</h3><span class="shop-price">3–12 crediti</span></div>
+          <div id="single-offers" class="single-offers"></div>
+          <p class="shop-footnote">Le offerte vengono rinnovate dopo ogni acquisto e salvate nel browser.</p>
+        </section>
+      </div>
+      <section class="collection-section">
+        <div class="shop-section-heading"><h3>La tua collezione</h3><span id="collection-count" class="shop-price">0 carte</span></div>
+        <div id="collection-list" class="collection-list"><span class="empty">Non possiedi ancora carte aggiuntive.</span></div>
+      </section>
+      <section id="deck-editor" class="deck-editor" aria-label="Costruzione del mazzo">
+        <div class="deck-editor-heading"><div><p class="eyebrow">PREPARAZIONE DEL PROSSIMO DUELLO</p><h3>Costruisci il tuo mazzo</h3><p class="shop-intro">Aggiungi e rimuovi carte possedute. Il mazzo deve contenere 40 carte; massimo quattro copie per carta, senza limite per le terre base.</p></div><div class="deck-size"><strong id="deck-size">40/40</strong><span>carte</span></div></div>
+        <div class="deck-progress-track"><div id="deck-progress" class="deck-progress-fill"></div></div>
+        <p id="deck-validation" class="deck-validation valid">Mazzo valido: pronto per il prossimo duello.</p>
+        <p id="deck-feedback" class="deck-feedback" aria-live="polite">Le modifiche saranno utilizzate dal prossimo duello.</p>
+        <div class="deck-builder-grid">
+          <section class="deck-builder-column"><div class="shop-section-heading"><h4>Mazzo attuale</h4><span class="shop-price">40 carte richieste</span></div><div id="deck-list" class="deck-list"></div></section>
+          <section class="deck-builder-column"><div class="shop-section-heading"><h4>Carte possedute</h4><span class="shop-price">Aggiungi al mazzo</span></div><input id="deck-search" class="deck-search" type="search" placeholder="Cerca per nome o tipo…" autocomplete="off"/><div id="deck-collection" class="deck-list deck-available-list"></div></section>
+        </div>
+      </section>
+    </section>
+      </div>
+      <aside class="game-sidebar" aria-label="Riepilogo partita">
+        <section class="match-strip">
+          <div><span class="muted">TURNO</span><strong id="turn-number">1</strong></div>
+          <div><span class="muted">FASE</span><strong id="phase-name">Main</strong></div>
+          <div><span class="muted">GIOCATORE ATTIVO</span><strong id="active-player">Tu</strong></div>
+          <div><span class="muted">PRIORITÀ</span><strong id="priority-player">—</strong></div>
+        </section>
+        <section class="campaign-summary" aria-label="Progressi campagna">
+          <h2>CAMPAGNA</h2>
+          <div class="campaign-credits"><span>Crediti disponibili</span><strong id="campaign-credits">0</strong></div>
+          <div class="campaign-stats">
+            <div><strong id="campaign-wins">0</strong><span>Vittorie</span></div>
+            <div><strong id="campaign-losses">0</strong><span>Sconfitte</span></div>
+            <div><strong id="campaign-matches">0</strong><span>Duelli</span></div>
+          </div>
+          <p>Le vittorie assegnano 10 crediti. Le sconfitte non sottraggono crediti.</p>
+        </section>
+        <section class="life-summary" aria-label="Punti vita">
+          <h2>PUNTI VITA</h2>
+          <div class="life-summary-player"><span class="life-avatar hero">U</span><div class="life-player-name">Tu</div><div class="life"><span id="human-life">20</span><small>PV</small></div></div>
+          <div class="life-summary-player"><span class="life-avatar enemy">C</span><div class="life-player-name">Custode della Montagna</div><div class="life"><span id="ai-life">20</span><small>PV</small></div></div>
+        </section>
+      </aside>
+    </div>
+    <footer><span>Prototipo locale · Motore Alpha JavaScript</span><a href="./lab.html">Apri Phase Integration Lab</a></footer>
+  </main>
+  <div id="card-preview-overlay" class="card-preview-overlay" hidden>
+    <section class="card-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="card-preview-name">
+      <button id="card-preview-close" class="card-preview-close" type="button" aria-label="Chiudi anteprima">×</button>
+      <p class="eyebrow">DETTAGLIO CARTA</p>
+      <h2 id="card-preview-name">Nome carta</h2>
+      <div class="card-preview-meta">
+        <div><span>COSTO IN MANA</span><strong id="card-preview-cost">—</strong></div>
+        <div><span>RARITÀ</span><strong id="card-preview-rarity">—</strong></div>
+        <div id="card-preview-stats" hidden><span>FORZA / COSTITUZIONE</span><strong id="card-preview-pt">—</strong></div>
+      </div>
+      <div class="card-preview-ability-section"><h3>ABILITÀ E TESTO</h3><div id="card-preview-abilities"></div></div>
+      <p class="card-preview-hint">Premi ESC o clicca fuori dal riquadro per chiudere.</p>
+    </section>
+  </div>
+  <script type="module" src="./src/play.js"></script>
+</body>
+</html>

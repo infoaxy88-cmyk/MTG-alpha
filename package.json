@@ -1,0 +1,20 @@
+{
+  "name": "magic-alpha-browser-game",
+  "version": "0.50.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "phase:build": "bash scripts/build-phase-runtime.sh",
+    "phase:verify": "node scripts/verify-phase-runtime.mjs public/phase",
+    "start": "vite --host 0.0.0.0",
+    "build:pages": "vite build"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0",
+    "vitest": "^2.1.0"
+  }
+}

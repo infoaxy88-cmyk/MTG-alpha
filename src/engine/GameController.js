@@ -1,0 +1,660 @@
+import { getAlphaAuraDefinition, isSupportedAlphaAura } from "./AlphaAuraRegistry.js";
+import { LegalActionGenerator } from "./LegalActionGenerator.js";
+import { ManaManager } from "./ManaManager.js";
+import { SpellResolverRegistry } from "./SpellResolverRegistry.js";
+import { registerAlphaInstantResolvers } from "./AlphaInstantResolvers.js";
+import { createAlphaActivatedAbilityRegistry } from "./ActivatedAbilityRegistry.js";
+import { getEffectiveStats, hasAbility, hasProtectionFrom } from "./CombatStats.js";
+import { createAlphaPreventionAbilityRegistry } from "./PreventionAbilityRegistry.js";
+import { PriorityManager, StackResolverRegistry } from "./PriorityManager.js";
+import { regenerateOrDestroyCreature } from "./Regeneration.js";
+
+/** Single entry point: only generated legal actions may mutate game state. */
+export class GameController {
+  constructor({ gameState, zoneManager, turnManager, cardDatabase, manaManager, spellRegistry, activatedAbilityRegistry, preventionAbilityRegistry } = {}) {
+    if (!gameState || !zoneManager || !turnManager || !cardDatabase) {
+      throw new TypeError("GameController: dipendenze mancanti.");
+    }
+    this.state = gameState;
+    this.zoneManager = zoneManager;
+    this.turnManager = turnManager;
+    this.turnManager.zoneManager ??= zoneManager;
+    this.turnManager.manaManager = manaManager ?? this.turnManager.manaManager ?? new ManaManager(gameState);
+    this.cardDatabase = cardDatabase;
+    this.manaManager = this.turnManager.manaManager;
+    this.spellRegistry = registerAlphaInstantResolvers(spellRegistry ?? new SpellResolverRegistry());
+    this.activatedAbilityRegistry = activatedAbilityRegistry ?? createAlphaActivatedAbilityRegistry();
+    this.preventionAbilityRegistry = preventionAbilityRegistry ?? createAlphaPreventionAbilityRegistry();
+    this.stackResolverRegistry = new StackResolverRegistry();
+    const resolveNonPermanentSpell = (item) => {
+      const { cardId, instanceId, casterId } = item.payload;
+      const definition = this.cardDatabase.getById(cardId);
+      const instance = this.state.cards[instanceId];
+      if (!definition || !instance || instance.zone !== "hand" || instance.ownerId !== casterId) {
+        throw new Error("La magia in pila non è più disponibile.");
+      }
+      const resolution = this.spellRegistry.resolve(cardId, {
+        state: this.state, card: definition, instance, casterId, cardDatabase: this.cardDatabase, targets: item.payload.targets ?? [], zoneManager: this.zoneManager
+      });
+      this.zoneManager.move(instanceId, "graveyard");
+      return [
+        { type: "spell_resolved", playerId: casterId, cardId, instanceId },
+        ...(Array.isArray(resolution?.events) ? resolution.events : [])
+      ];
+    };
+    this.stackResolverRegistry.register("instant_spell", resolveNonPermanentSpell);
+    this.stackResolverRegistry.register("sorcery_spell", resolveNonPermanentSpell);
+    this.stackResolverRegistry.register("permanent_spell", (item) => {
+      const { cardId, instanceId, casterId, target } = item.payload;
+      const definition = this.cardDatabase.getById(cardId);
+      const instance = this.state.cards[instanceId];
+      const isAura = /^Enchantment\b/i.test(definition?.type ?? "") && /\bAura\b/i.test(definition?.type ?? "");
+      const supported = /^(Creature|Artifact)\b/i.test(definition?.type ?? "") || /^Enchantment\b/i.test(definition?.type ?? "");
+      if (!definition || !instance || instance.zone !== "hand" || instance.ownerId !== casterId || !supported ||
+          (isAura && !isSupportedAlphaAura(cardId))) {
+        throw new Error("Il permanente in pila non è più disponibile.");
+      }
+      if (isAura && !this.#isCreatureTargetLegal(target, cardId)) {
+        this.zoneManager.move(instanceId, "graveyard");
+        return [{ type: "spell_fizzled", cardId, instanceId, reason: "illegal_aura_target" }];
+      }
+      const moved = this.zoneManager.move(instanceId, "battlefield", { controllerId: casterId });
+      if (isAura) {
+        moved.attachedToInstanceId = target.instanceId;
+        const auraDefinition = getAlphaAuraDefinition(cardId);
+        if (auraDefinition?.staticModifier) {
+          const enchanted = this.state.cards[target.instanceId];
+          enchanted.modifiers ??= [];
+          enchanted.modifiers.push({
+            ...auraDefinition.staticModifier,
+            duration: "while_attached",
+            sourceAuraInstanceId: moved.instanceId
+          });
+        }
+      }
+      return [
+        { type: "permanent_spell_resolved", playerId: casterId, cardId, instanceId },
+        { type: "permanent_entered_battlefield", playerId: casterId, cardId, instanceId: moved.instanceId },
+        ...(isAura ? [{ type: "aura_attached", auraInstanceId: moved.instanceId, targetInstanceId: target.instanceId }] : [])
+      ];
+    });
+    this.stackResolverRegistry.register("activated_ability", (item) => {
+      const { cardId, sourceInstanceId, controllerId, abilityKey, target } = item.payload;
+      const ability = this.activatedAbilityRegistry.getByKey(cardId, abilityKey);
+      if (!ability || ability.isManaAbility) throw new Error("Abilità in pila non riconosciuta.");
+      if (!this.#isActivatedTargetLegal(ability, cardId, target, sourceInstanceId)) {
+        return [{ type: "activated_ability_fizzled", controllerId, sourceInstanceId, abilityKey, reason: "illegal_target" }];
+      }
+      if (ability.effect.type === "damage") {
+        if (target.kind === "player") {
+          const player = this.state.getPlayer(target.playerId);
+          player.life -= ability.effect.amount;
+          if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = controllerId; }
+          return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+            targetPlayerId: player.id, amount: ability.effect.amount }];
+        }
+        const creature = this.state.cards[target.instanceId];
+        const creatureDefinition = this.cardDatabase.getById(creature.cardId);
+        creature.markedDamage += ability.effect.amount;
+        const toughness = getEffectiveStats(creature, creatureDefinition)?.toughness;
+        const events = [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+          targetInstanceId: creature.instanceId, amount: ability.effect.amount }];
+        if (Number.isFinite(toughness) && toughness <= 0) {
+          this.zoneManager.move(creature.instanceId, "graveyard");
+          events.push({ type: "creature_put_into_graveyard_zero_toughness", instanceId: creature.instanceId, cardId: creature.cardId });
+        } else if (Number.isFinite(toughness) && creature.markedDamage >= toughness) {
+          const outcome = regenerateOrDestroyCreature({ state: this.state, zoneManager: this.zoneManager, instance: creature, reason: "ability_damage" });
+          events.push(...outcome.events);
+        }
+        return events;
+      }
+      if (ability.effect.type === "destroy_tapped_creature") {
+        const creature = this.state.cards[target.instanceId];
+        const outcome = regenerateOrDestroyCreature({ state: this.state, zoneManager: this.zoneManager, instance: creature, reason: "royal_assassin" });
+        return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+          targetInstanceId: creature.instanceId, effect: outcome.regenerated ? "regenerate" : "destroy" }, ...outcome.events];
+      }
+      if (ability.effect.type === "tap_permanent") {
+        const permanent = this.state.cards[target.instanceId];
+        permanent.tapped = true;
+        return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+          targetInstanceId: permanent.instanceId, effect: "tap" }];
+      }
+      if (ability.effect.type === "grant_regeneration") {
+        const creature = this.state.cards[target.instanceId];
+        creature.regenerationShieldExpirations ??= [];
+        creature.regenerationShieldExpirations.push(this.state.turn.number);
+        creature.regenerationShields = creature.regenerationShieldExpirations.length;
+        return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+          targetInstanceId: creature.instanceId, effect: "grant_regeneration", shields: creature.regenerationShields,
+          expiresAtEndOfTurn: this.state.turn.number }];
+      }
+      throw new Error("Effetto di abilità attivata non implementato.");
+    });
+    this.priorityManager = new PriorityManager(gameState, { resolverRegistry: this.stackResolverRegistry });
+    this.actionGenerator = new LegalActionGenerator(
+      gameState, cardDatabase, this.manaManager, this.spellRegistry, this.activatedAbilityRegistry, this.preventionAbilityRegistry
+    );
+  }
+
+  #isCreatureTargetLegal(target, sourceCardId) {
+    if (!target || target.kind !== "creature") return false;
+    const creature = this.state.cards[target.instanceId];
+    const definition = creature && this.cardDatabase.getById(creature.cardId);
+    const sourceDefinition = this.cardDatabase.getById(sourceCardId);
+    return Boolean(isSupportedAlphaAura(sourceCardId) && creature && creature.zone === "battlefield" && /^Creature\b/i.test(definition?.type ?? "") &&
+      !hasProtectionFrom(definition, sourceDefinition));
+  }
+
+  #isActivatedTargetLegal(ability, sourceCardId, target, sourceInstanceId = null) {
+    if (!target) return false;
+    if (ability.targeting === "player_or_creature") {
+      if (target.kind === "player") return Boolean(this.state.getPlayer(target.playerId));
+      if (target.kind !== "creature") return false;
+      const creature = this.state.cards[target.instanceId];
+      const definition = creature && this.cardDatabase.getById(creature.cardId);
+      return Boolean(creature && creature.zone === "battlefield" && /^Creature\b/i.test(definition?.type ?? "") &&
+        !hasProtectionFrom(definition, this.cardDatabase.getById(sourceCardId)));
+    }
+    if (ability.targeting === "enchanted_creature") {
+      const source = sourceInstanceId && this.state.cards[sourceInstanceId];
+      const creature = target.kind === "creature" && this.state.cards[target.instanceId];
+      const creatureDefinition = creature && this.cardDatabase.getById(creature.cardId);
+      return Boolean(source && source.zone === "battlefield" && source.cardId === sourceCardId &&
+        creature && creature.zone === "battlefield" && /^Creature\b/i.test(creatureDefinition?.type ?? "") &&
+        !hasProtectionFrom(creatureDefinition, this.cardDatabase.getById(sourceCardId)) &&
+        source.attachedToInstanceId === creature.instanceId);
+    }
+    if (target.kind !== "creature" && target.kind !== "permanent") return false;
+    const instance = this.state.cards[target.instanceId];
+    const definition = instance && this.cardDatabase.getById(instance.cardId);
+    if (!instance || instance.zone !== "battlefield" || !definition) return false;
+    if (ability.targeting === "tapped_creature") {
+      return target.kind === "creature" && instance.tapped && /^Creature\b/i.test(definition.type ?? "");
+    }
+    if (ability.targeting === "artifact_creature_land") {
+      return target.kind === "permanent" && /^(Artifact|Creature|Land)\b/i.test(definition.type ?? "");
+    }
+    return false;
+  }
+
+  getLegalActions(playerId) {
+    if (this.state.priority?.open) {
+      const pass = this.priorityManager.getLegalActions(playerId);
+      if (!pass.length) return [];
+      return [...this.actionGenerator.getPriorityResponseActions(playerId, this.state.priority.window), ...pass];
+    }
+    return this.actionGenerator.getLegalActions(playerId);
+  }
+
+  dispatch(playerId, command) {
+    if (!command || typeof command !== "object" || typeof command.type !== "string") {
+      return this.#reject("Comando non valido.");
+    }
+    const action = this.getLegalActions(playerId).find(candidate =>
+      candidate.type === command.type &&
+      (candidate.type === "pay_upkeep" || candidate.type === "decline_upkeep"
+        ? candidate.obligationId === command.obligationId
+        : candidate.type === "play_land" || candidate.type === "cast_sorcery" || candidate.type === "cast_permanent" || candidate.type === "tap_creature" || candidate.type === "declare_attacker"
+        ? candidate.instanceId === command.instanceId && (candidate.target ? JSON.stringify(candidate.target) === JSON.stringify(command.target) : !command.target)
+        : candidate.type === "cast_instant"
+          ? candidate.instanceId === command.instanceId && (candidate.target?.kind === "none" ? !command.target : JSON.stringify(candidate.target) === JSON.stringify(command.target))
+        : candidate.type === "activate_ability"
+          ? candidate.instanceId === command.instanceId && candidate.abilityKey === command.abilityKey && candidate.chosenColor === command.chosenColor &&
+            (candidate.target ? JSON.stringify(candidate.target) === JSON.stringify(command.target) : !command.target)
+          : candidate.type === "activate_prevention"
+            ? candidate.instanceId === command.instanceId && candidate.sourceInstanceId === command.sourceInstanceId
+          : candidate.type === "tap_basic_land_for_mana"
+          ? candidate.instanceId === command.instanceId && candidate.color === command.color
+        : candidate.type === "discard_card"
+          ? candidate.instanceId === command.instanceId
+          : candidate.type === "declare_blocker"
+          ? candidate.attackerInstanceId === command.attackerInstanceId && candidate.blockerInstanceId === command.blockerInstanceId
+          : true)
+    );
+    if (!action) return this.#reject("Azione non legale nello stato corrente.");
+
+    if (action.type === "pass_priority") {
+      try {
+        const result = this.priorityManager.pass(playerId);
+        const events = [{ type: "priority_passed", playerId, window: this.state.priority.window ?? result.window }];
+        let combatResult = null;
+        if (result.status === "stack_item_resolved") {
+          events.push({ type: "stack_item_resolved", stackItemId: result.item.id, kind: result.item.kind });
+          events.push(...(result.resolved ?? []));
+        }
+        if (result.status === "priority_window_closed") {
+          events.push({ type: "priority_window_closed", window: result.window });
+          if (result.window === "after_attackers") {
+            this.state.turn.phase = "declare_blockers";
+            this.state.turn.phaseIndex = this.state.phaseSequence.indexOf("declare_blockers");
+            events.push({ type: "blockers_declaration_started", playerId: this.state.getOpponent(this.state.turn.activePlayerId).id });
+          } else if (result.window === "after_blockers") {
+            combatResult = this.#resolveCombat(this.state.getOpponent(this.state.turn.activePlayerId).id);
+            if (!combatResult.ok) return combatResult;
+            events.push(...combatResult.events);
+          }
+        }
+        for (const event of events) this.state.addLog(event);
+        const nextPlayer = this.state.priority.open ? this.state.priority.playerId :
+          (this.state.turn.phase === "declare_blockers" ? this.state.getOpponent(this.state.turn.activePlayerId).id : this.state.turn.activePlayerId);
+        return { ok: true, events, legalActions: combatResult?.legalActions ?? this.getLegalActions(nextPlayer) };
+      } catch (error) { return this.#reject(error.message); }
+    }
+
+    if (action.type === "advance_phase") {
+      try {
+        const result = this.turnManager.advancePhase();
+        return {
+          ok: true,
+          events: result.events ?? [{ type: result.newTurn ? "turn_changed" : "phase_changed", ...result }],
+          legalActions: this.getLegalActions(this.state.turn.activePlayerId)
+        };
+      } catch (error) {
+        return this.#reject(error.message);
+      }
+    }
+
+    if (action.type === "pay_upkeep" || action.type === "decline_upkeep") {
+      try {
+        const events = this.turnManager.resolveUpkeep(playerId, action.obligationId, action.type === "pay_upkeep");
+        return { ok: true, events, legalActions: this.getLegalActions(playerId) };
+      } catch (error) { return this.#reject(error.message); }
+    }
+
+    if (action.type === "discard_card") {
+      try {
+        const event = this.turnManager.discard(playerId, action.instanceId);
+        return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+      } catch (error) { return this.#reject(error.message); }
+    }
+
+    if (action.type === "play_land") {
+      try {
+        const player = this.state.getPlayer(playerId);
+        const landsAlreadyPlayed = player.landsPlayedThisTurn;
+        const instance = this.zoneManager.move(action.instanceId, "battlefield", { controllerId: playerId });
+        player.landsPlayedThisTurn += 1;
+        const events = [{ type: "land_played", playerId, instanceId: instance.instanceId, cardId: instance.cardId,
+          landNumberThisTurn: player.landsPlayedThisTurn }];
+        // Fastbond (LEA-192): each controlled copy deals 1 damage for each
+        // land played beyond the first in the current turn. This prototype
+        // resolves the trigger immediately after the land enters play.
+        if (landsAlreadyPlayed >= 1) {
+          const fastbonds = player.zones.battlefield
+            .map(id => this.state.cards[id])
+            .filter(permanent => permanent?.zone === "battlefield" && permanent.controllerId === playerId && permanent.cardId === "LEA-192");
+          for (const fastbond of fastbonds) {
+            player.life -= 1;
+            events.push({ type: "fastbond_damage", playerId, instanceId: fastbond.instanceId,
+              landInstanceId: instance.instanceId, amount: 1, life: player.life });
+          }
+          if (player.life <= 0) {
+            this.state.status = "finished";
+            this.state.winnerId = this.state.getOpponent(playerId).id;
+            events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId });
+          }
+        }
+        for (const event of events) this.state.addLog(event);
+        return { ok: true, events, legalActions: this.getLegalActions(playerId) };
+      } catch (error) {
+        return this.#reject(error.message);
+      }
+    }
+
+    if (action.type === "declare_attacker") {
+      const instance = this.state.cards[action.instanceId];
+      const attackerDefinition = this.cardDatabase.getById(instance.cardId);
+      if (!hasAbility(attackerDefinition, "Vigilance")) instance.tapped = true;
+      this.state.combat.attackers.push(action.instanceId);
+      const event = { type: "attacker_declared", playerId, instanceId: action.instanceId };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    }
+    if (action.type === "finish_attackers") {
+      const event = { type: "attackers_confirmed", playerId, attackers: [...this.state.combat.attackers] };
+      this.priorityManager.openWindow("after_attackers", this.state.getOpponent(playerId).id);
+      this.state.addLog(event);
+      const windowEvent = { type: "priority_window_opened", window: "after_attackers", firstPlayerId: this.state.priority.playerId };
+      this.state.addLog(windowEvent);
+      return { ok: true, events: [event, windowEvent], legalActions: this.getLegalActions(this.state.priority.playerId) };
+    }
+    if (action.type === "declare_blocker") {
+      const existing = this.state.combat.blockers[action.attackerInstanceId];
+      const assigned = Array.isArray(existing) ? existing : existing ? [existing] : [];
+      this.state.combat.blockers[action.attackerInstanceId] = [...assigned, action.blockerInstanceId];
+      const event = { type: "blocker_declared", playerId, attackerInstanceId: action.attackerInstanceId, blockerInstanceId: action.blockerInstanceId, blockerCount: assigned.length + 1 };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    }
+    if (action.type === "finish_blockers") {
+      this.priorityManager.openWindow("after_blockers", this.state.turn.activePlayerId);
+      const event = { type: "blockers_confirmed", playerId, blockers: Object.fromEntries(Object.entries(this.state.combat.blockers).map(([id, value]) => [id, Array.isArray(value) ? [...value] : value ? [value] : []])) };
+      const windowEvent = { type: "priority_window_opened", window: "after_blockers", firstPlayerId: this.state.priority.playerId };
+      this.state.addLog(event); this.state.addLog(windowEvent);
+      return { ok: true, events: [event, windowEvent], legalActions: this.getLegalActions(this.state.priority.playerId) };
+    }
+    if (action.type === "cast_sorcery") return this.#castSorcery(playerId, action);
+    if (action.type === "cast_instant") return this.#castInstant(playerId, action);
+    if (action.type === "cast_permanent") return this.#castPermanent(playerId, action);
+    if (action.type === "activate_ability") return this.#activateAbility(playerId, action);
+    if (action.type === "activate_prevention") return this.#activatePrevention(playerId, action);
+    if (action.type === "tap_basic_land_for_mana") {
+      const land = this.state.cards[action.instanceId];
+      if (!land || land.zone !== "battlefield" || land.controllerId !== playerId || land.tapped || !["W", "U", "B", "R", "G"].includes(action.color)) {
+        return this.#reject("Terra base non disponibile per produrre mana.");
+      }
+      land.tapped = true;
+      this.manaManager.addMana(playerId, action.color, 1);
+      const event = { type: "basic_land_tapped_for_mana", playerId, instanceId: land.instanceId, color: action.color, amount: 1 };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    }
+
+    if (action.type === "tap_creature") {
+      const instance = this.state.cards[action.instanceId];
+      instance.tapped = true;
+      const event = { type: "creature_tapped", playerId, instanceId: instance.instanceId, cardId: instance.cardId };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    }
+    return this.#reject("Tipo di azione non implementato.");
+  }
+
+  #activateAbility(playerId, action) {
+    const before = this.state.snapshot();
+    try {
+      const ability = this.activatedAbilityRegistry.getByKey(action.cardId, action.abilityKey);
+      const instance = this.state.cards[action.instanceId];
+      if (!ability || !instance || instance.zone !== "battlefield" || instance.controllerId !== playerId ||
+          (ability.cost.tap && instance.tapped)) throw new Error("Fonte o costo dell'abilità non valido.");
+      if (ability.isManaAbility) {
+        const color = ability.effect.color === "any_color" ? action.chosenColor : ability.effect.color;
+        if (ability.effect.color === "any_color" && !["W", "U", "B", "R", "G"].includes(color)) {
+          throw new Error("Scegli un colore di mana valido.");
+        }
+        if (ability.cost.tap) instance.tapped = true;
+        if (ability.cost.sacrifice) this.zoneManager.move(action.instanceId, "graveyard");
+        this.manaManager.addMana(playerId, color, ability.effect.amount);
+        const event = { type: "mana_ability_resolved", playerId, instanceId: action.instanceId,
+          cardId: action.cardId, abilityKey: action.abilityKey, cost: { ...ability.cost }, manaAdded: { color, amount: ability.effect.amount } };
+        this.state.addLog(event);
+        return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+      }
+      if (!this.state.priority.open) this.priorityManager.openWindow("ability_resolution", playerId);
+      if (this.state.priority.playerId !== playerId) throw new Error("Il giocatore non ha la priorità per attivare l'abilità.");
+      if (!this.#isActivatedTargetLegal(ability, action.cardId, action.target, action.instanceId)) {
+        throw new Error("Bersaglio dell'abilità non legale.");
+      }
+      if (ability.cost.mana) {
+        const payment = this.manaManager.pay(playerId, ability.cost.mana);
+        if (!payment.paid) throw new Error("Mana insufficiente per attivare l'abilità.");
+      }
+      if (ability.cost.tap) instance.tapped = true;
+      if (ability.cost.sacrifice) this.zoneManager.move(action.instanceId, "graveyard");
+      const item = this.priorityManager.addToStack(playerId, "activated_ability", {
+        cardId: action.cardId, sourceInstanceId: action.instanceId, controllerId: playerId,
+        abilityKey: action.abilityKey, target: action.target
+      });
+      const events = [
+        { type: "activated_ability_activated", playerId, sourceInstanceId: action.instanceId, cardId: action.cardId,
+          abilityKey: action.abilityKey, cost: { ...ability.cost } },
+        { type: "activated_ability_added_to_stack", playerId, stackItemId: item.id, target: action.target }
+      ];
+      for (const event of events) this.state.addLog(event);
+      return { ok: true, events, legalActions: this.getLegalActions(this.state.priority.playerId) };
+    } catch (error) {
+      this.state.restore(before);
+      return this.#reject(error.message);
+    }
+  }
+
+  #activatePrevention(playerId, action) {
+    const before = this.state.snapshot();
+    try {
+      const ability = this.preventionAbilityRegistry.get(action.cardId);
+      const enchantment = this.state.cards[action.instanceId];
+      const source = this.state.cards[action.sourceInstanceId];
+      const sourceDefinition = source && this.cardDatabase.getById(source.cardId);
+      if (!ability || !enchantment || enchantment.zone !== "battlefield" || enchantment.controllerId !== playerId ||
+          !source || source.zone !== "battlefield" || source.controllerId === playerId || !sourceDefinition?.color?.includes(ability.sourceColor)) {
+        throw new Error("Fonte o abilità di prevenzione non valida.");
+      }
+      const payment = this.manaManager.pay(playerId, ability.manaCost);
+      if (!payment.paid) throw new Error("Mana insufficiente per attivare la prevenzione.");
+      const shield = { id: `shield-${this.state.preventionShields.length + 1}`, playerId,
+        sourceInstanceId: source.instanceId, sourceColor: ability.sourceColor, turn: this.state.turn.number, consumed: false };
+      this.state.preventionShields.push(shield);
+      const event = { type: "damage_prevention_activated", playerId, sourceInstanceId: source.instanceId,
+        sourceColor: ability.sourceColor, manaCost: ability.manaCost, shieldId: shield.id };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    } catch (error) { this.state.restore(before); return this.#reject(error.message); }
+  }
+
+  #castInstant(playerId, action) {
+    const before = this.state.snapshot();
+    try {
+      if (!this.state.priority?.open || this.state.priority.playerId !== playerId) {
+        throw new Error("Un istantaneo può essere lanciato soltanto quando il giocatore ha priorità.");
+      }
+      const definition = this.cardDatabase.getById(action.cardId);
+      const instance = this.state.cards[action.instanceId];
+      if (!definition || !/^Instant\b/i.test(definition.type ?? "") || !this.spellRegistry.has(action.cardId) ||
+          !instance || instance.zone !== "hand" || instance.ownerId !== playerId ||
+          this.state.priority.stack.some(item => item.kind === "instant_spell" && item.payload.instanceId === action.instanceId)) {
+        throw new Error("Istantaneo non disponibile o non supportato.");
+      }
+      const payment = this.manaManager.pay(playerId, action.manaCost);
+      if (!payment.paid) throw new Error("Mana insufficiente per pagare il costo.");
+      const item = this.priorityManager.addToStack(playerId, "instant_spell", {
+        cardId: action.cardId, instanceId: action.instanceId, casterId: playerId,
+        targets: action.target?.kind === "none" ? [] : [action.target]
+      });
+      const events = [
+        { type: "spell_cast", playerId, cardId: action.cardId, instanceId: action.instanceId, manaCost: action.manaCost },
+        { type: "spell_added_to_stack", playerId, cardId: action.cardId, instanceId: action.instanceId, stackItemId: item.id, target: action.target }
+      ];
+      for (const event of events) this.state.addLog(event);
+      return { ok: true, events, legalActions: this.getLegalActions(this.state.priority.playerId) };
+    } catch (error) {
+      this.state.restore(before);
+      return this.#reject(error.message);
+    }
+  }
+
+  #castSorcery(playerId, action) {
+    const before = this.state.snapshot();
+    try {
+      const definition = this.cardDatabase.getById(action.cardId);
+      const instance = this.state.cards[action.instanceId];
+      if (!definition || !/^Sorcery\b/i.test(definition.type ?? "") || !this.spellRegistry.has(action.cardId) ||
+          !instance || instance.zone !== "hand" || instance.ownerId !== playerId ||
+          this.state.priority.stack.length !== 0 || this.state.priority.open) {
+        throw new Error("La stregoneria non è disponibile o non può essere lanciata in questa situazione.");
+      }
+      const payment = this.manaManager.pay(playerId, action.manaCost);
+      if (!payment.paid) throw new Error("Mana insufficiente per pagare il costo.");
+      this.priorityManager.openWindow("spell_resolution", playerId);
+      const item = this.priorityManager.addToStack(playerId, "sorcery_spell", {
+        cardId: action.cardId, instanceId: action.instanceId, casterId: playerId, targets: []
+      });
+      const events = [
+        { type: "spell_cast", playerId, cardId: action.cardId, instanceId: action.instanceId, manaCost: action.manaCost },
+        { type: "spell_added_to_stack", playerId, cardId: action.cardId, instanceId: action.instanceId, stackItemId: item.id }
+      ];
+      for (const event of events) this.state.addLog(event);
+      return { ok: true, events, legalActions: this.getLegalActions(this.state.priority.playerId) };
+    } catch (error) {
+      this.state.restore(before);
+      return this.#reject(error.message);
+    }
+  }
+
+
+  #resolveCombat(defendingPlayerId) {
+    const attackingPlayerId = this.state.getOpponent(defendingPlayerId).id;
+    const events = [];
+    const getCombatant = id => {
+      const instance = this.state.cards[id];
+      if (!instance || instance.zone !== "battlefield" || this.state.combat.removedFromCombat?.includes(id)) return null;
+      const definition = this.cardDatabase.getById(instance.cardId);
+      const stats = getEffectiveStats(instance, definition);
+      return stats ? { instance, definition, stats } : null;
+    };
+    const destroyLethal = () => {
+      for (const [id, instance] of Object.entries(this.state.cards)) {
+        if (instance.zone !== "battlefield") continue;
+        const definition = this.cardDatabase.getById(instance.cardId);
+        const stats = getEffectiveStats(instance, definition);
+        if (stats && stats.toughness <= 0) {
+          this.zoneManager.move(id, "graveyard");
+          events.push({ type: "creature_put_into_graveyard_zero_toughness", instanceId: id, cardId: instance.cardId });
+        } else if (stats && instance.markedDamage >= stats.toughness) {
+          const outcome = regenerateOrDestroyCreature({ state: this.state, zoneManager: this.zoneManager, instance, reason: "combat_damage" });
+          events.push(...outcome.events);
+        }
+      }
+    };
+    const applyDamage = (source, target, amount) => {
+      if (amount <= 0) return;
+      if (target.kind === "creature") {
+        const targetInstance = this.state.cards[target.instanceId];
+        const targetDefinition = targetInstance && this.cardDatabase.getById(targetInstance.cardId);
+        if (targetDefinition && hasProtectionFrom(targetDefinition, source.definition)) return;
+      }
+      if (target.kind === "player") {
+        const shield = this.state.preventionShields.find(item => !item.consumed && item.playerId === target.playerId && item.sourceInstanceId === source.instance.instanceId && item.turn === this.state.turn.number);
+        if (shield) {
+          shield.consumed = true;
+          events.push({ type: "combat_damage_prevented", playerId: target.playerId, sourceInstanceId: source.instance.instanceId, amount, shieldId: shield.id });
+          return;
+        }
+        const player = this.state.getPlayer(target.playerId);
+        player.life -= amount;
+        events.push({ type: "combat_damage_to_player", playerId: target.playerId, amount, sourceInstanceId: source.instance.instanceId });
+        if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = attackingPlayerId; }
+      } else {
+        const targetInstance = this.state.cards[target.instanceId];
+        if (targetInstance?.zone === "battlefield") {
+          targetInstance.markedDamage += amount;
+          events.push({ type: "combat_damage_to_creature", sourceInstanceId: source.instance.instanceId, targetInstanceId: target.instanceId, amount });
+        }
+      }
+    };
+
+    const pairs = this.state.combat.attackers.map(attackerId => {
+      const assigned = this.state.combat.blockers[attackerId];
+      return { attackerId, blockerIds: Array.isArray(assigned) ? [...assigned] : assigned ? [assigned] : [] };
+    });
+
+    // Damage assignment follows the order in which blockers were declared.
+    // In the absence of a dedicated ordering UI this is a deterministic rule.
+    const assignAttackerDamage = (attacker, blockerIds, amount) => {
+      let remaining = Math.max(0, amount);
+      const liveBlockers = blockerIds.map(getCombatant).filter(Boolean);
+      if (!liveBlockers.length) {
+        if (blockerIds.length === 0 || hasAbility(attacker.definition, "Trample")) {
+          applyDamage(attacker, { kind: "player", playerId: defendingPlayerId }, remaining);
+        }
+        return;
+      }
+      let lastDamagedBlocker = liveBlockers[liveBlockers.length - 1];
+      for (const blocker of liveBlockers) {
+        if (remaining <= 0) break;
+        const lethal = Math.max(0, blocker.stats.toughness - blocker.instance.markedDamage);
+        const assigned = Math.min(remaining, lethal);
+        if (assigned > 0) {
+          applyDamage(attacker, { kind: "creature", instanceId: blocker.instance.instanceId }, assigned);
+          remaining -= assigned;
+        }
+      }
+      if (remaining > 0) {
+        if (hasAbility(attacker.definition, "Trample")) {
+          applyDamage(attacker, { kind: "player", playerId: defendingPlayerId }, remaining);
+        } else if (lastDamagedBlocker) {
+          applyDamage(attacker, { kind: "creature", instanceId: lastDamagedBlocker.instance.instanceId }, remaining);
+        }
+      }
+    };
+
+    // First-strike damage step: all first-strike sources assign damage together.
+    const firstStrikeDamage = [];
+    for (const pair of pairs) {
+      const attacker = getCombatant(pair.attackerId);
+      if (!attacker) continue;
+      const blockers = pair.blockerIds.map(getCombatant).filter(Boolean);
+      const attackerFirst = hasAbility(attacker.definition, "First strike");
+      if (pair.blockerIds.length === 0) {
+        if (attackerFirst) firstStrikeDamage.push({ source: attacker, target: { kind: "player", playerId: defendingPlayerId }, amount: Math.max(0, attacker.stats.power) });
+      } else {
+        if (attackerFirst) firstStrikeDamage.push({ source: attacker, assignTo: pair.blockerIds, amount: Math.max(0, attacker.stats.power) });
+        for (const blocker of blockers) {
+          if (hasAbility(blocker.definition, "First strike")) {
+            firstStrikeDamage.push({ source: blocker, target: { kind: "creature", instanceId: pair.attackerId }, amount: Math.max(0, blocker.stats.power) });
+          }
+        }
+      }
+    }
+    for (const item of firstStrikeDamage) {
+      if (item.assignTo) assignAttackerDamage(item.source, item.assignTo, item.amount);
+      else applyDamage(item.source, item.target, item.amount);
+    }
+    if (firstStrikeDamage.length) destroyLethal();
+
+    // Regular damage step. First-strike creatures do not deal damage again.
+    for (const pair of pairs) {
+      const attacker = getCombatant(pair.attackerId);
+      const blockers = pair.blockerIds.map(getCombatant).filter(Boolean);
+      const attackerFirst = attacker && hasAbility(attacker.definition, "First strike");
+      if (pair.blockerIds.length === 0) {
+        if (attacker && !attackerFirst) applyDamage(attacker, { kind: "player", playerId: defendingPlayerId }, Math.max(0, attacker.stats.power));
+        continue;
+      }
+      for (const blocker of blockers) {
+        if (!hasAbility(blocker.definition, "First strike") && attacker) {
+          applyDamage(blocker, { kind: "creature", instanceId: pair.attackerId }, Math.max(0, blocker.stats.power));
+        }
+      }
+      if (attacker && !attackerFirst) assignAttackerDamage(attacker, pair.blockerIds, Math.max(0, attacker.stats.power));
+    }
+    destroyLethal();
+    this.state.combat = { attackers: [], blockers: {}, removedFromCombat: [] };
+    this.state.turn.phase = "combat_damage";
+    this.state.turn.phaseIndex = this.state.phaseSequence.indexOf("combat_damage");
+    events.unshift({ type: "combat_damage_resolved" });
+    for (const event of events) this.state.addLog(event);
+    return { ok: true, events, legalActions: this.getLegalActions(attackingPlayerId) };
+  }
+
+  #castPermanent(playerId, action) {
+    const before = this.state.snapshot();
+    try {
+      const definition = this.cardDatabase.getById(action.cardId);
+      const instance = this.state.cards[action.instanceId];
+      if (!definition || !instance || instance.zone !== "hand" || instance.ownerId !== playerId ||
+          this.state.priority.open || this.state.priority.stack.length !== 0) {
+        throw new Error("Il permanente non è disponibile o non può essere lanciato in questa situazione.");
+      }
+      const payment = this.manaManager.pay(playerId, action.manaCost);
+      if (!payment.paid) throw new Error("Mana insufficiente per pagare il costo.");
+      this.priorityManager.openWindow("spell_resolution", playerId);
+      const item = this.priorityManager.addToStack(playerId, "permanent_spell", {
+        cardId: action.cardId, instanceId: action.instanceId, casterId: playerId, target: action.target ?? null
+      });
+      const events = [
+        { type: "permanent_cast", playerId, cardId: action.cardId, instanceId: action.instanceId, manaCost: action.manaCost },
+        { type: "spell_added_to_stack", playerId, cardId: action.cardId, instanceId: action.instanceId, stackItemId: item.id }
+      ];
+      for (const event of events) this.state.addLog(event);
+      return { ok: true, events, legalActions: this.getLegalActions(this.state.priority.playerId) };
+    } catch (error) {
+      this.state.restore(before);
+      return this.#reject(error.message);
+    }
+  }
+
+  #reject(message) {
+    return { ok: false, error: { code: "ILLEGAL_ACTION", message }, events: [] };
+  }
+}

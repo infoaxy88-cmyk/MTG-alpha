@@ -1,0 +1,70 @@
+const DEFAULT_PROFILE = Object.freeze({ version: 1, credits: 0, victories: 0, defeats: 0, completedMatches: 0 });
+
+function normalizeProfile(value) {
+  const profile = value && typeof value === "object" ? value : {};
+  const validCount = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  return {
+    version: 1,
+    credits: validCount(profile.credits),
+    victories: validCount(profile.victories),
+    defeats: validCount(profile.defeats),
+    completedMatches: validCount(profile.completedMatches)
+  };
+}
+
+function getBrowserStorage() {
+  try { return globalThis.localStorage; }
+  catch { return null; }
+}
+
+export class CampaignProgression {
+  constructor({ storage, storageKey = "magic-alpha-campaign-v1", victoryReward = 10 } = {}) {
+    this.storage = storage === undefined ? getBrowserStorage() : storage;
+    this.storageKey = storageKey;
+    this.victoryReward = victoryReward;
+    this.profile = this.#load();
+  }
+
+  #load() {
+    try {
+      const raw = this.storage?.getItem(this.storageKey);
+      return raw ? normalizeProfile(JSON.parse(raw)) : { ...DEFAULT_PROFILE };
+    } catch {
+      return { ...DEFAULT_PROFILE };
+    }
+  }
+
+  #save() {
+    try {
+      this.storage?.setItem(this.storageKey, JSON.stringify(this.profile));
+    } catch {
+      // Se lo storage non è disponibile, la campagna resta giocabile per la sessione corrente.
+    }
+    return this.getProfile();
+  }
+
+  getProfile() { return { ...this.profile }; }
+
+  spendCredits(amount) {
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new TypeError("amount deve essere un intero positivo.");
+    if (this.profile.credits < amount) return false;
+    this.profile.credits -= amount;
+    this.#save();
+    return this.getProfile();
+  }
+
+  recordMatch({ playerWon }) {
+    if (typeof playerWon !== "boolean") throw new TypeError("playerWon deve essere booleano.");
+    this.profile.completedMatches += 1;
+    let earnedCredits = 0;
+    if (playerWon) {
+      this.profile.victories += 1;
+      earnedCredits = this.victoryReward;
+      this.profile.credits += earnedCredits;
+    } else {
+      this.profile.defeats += 1;
+    }
+    this.#save();
+    return { ...this.getProfile(), earnedCredits };
+  }
+}
