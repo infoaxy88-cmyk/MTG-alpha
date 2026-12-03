@@ -13499,8 +13499,8 @@
       "abilities": [],
       "effects": [],
       "image": null,
-      "implementationStatus": "catalog_only",
-      "verificationNote": "Importato dal file LEA.json fornito dall'utente (MTGJSON). originalText corrisponde al campo storico di stampa; normalizedText corrisponde al testo Oracle corrente fornito dalla fonte. Dati da controllare prima dell'implementazione delle regole.",
+      "implementationStatus": "implemented_with_simplifications",
+      "verificationNote": "Testo storico Alpha: {3}, l'avversario sceglie una carta da scartare; utilizzabile solo durante il proprio turno. Implementazione: costo {3}, TAP come nel testo normalizzato; l'IA avversaria sceglie deterministicamente la carta di valore di mana più alto.",
       "dataConfidence": {
         "catalog": "high",
         "color": "source_imported",
@@ -14756,8 +14756,8 @@
       "abilities": [],
       "effects": [],
       "image": null,
-      "implementationStatus": "catalog_only",
-      "verificationNote": "Importato dal file LEA.json fornito dall'utente (MTGJSON). originalText corrisponde al campo storico di stampa; normalizedText corrisponde al testo Oracle corrente fornito dalla fonte. Dati da controllare prima dell'implementazione delle regole.",
+      "implementationStatus": "implemented_with_simplifications",
+      "verificationNote": "Testo storico Alpha: {1}: distrugge creature, incantesimi e artefatti; il Disk entra TAPpato e può STAPpare normalmente. Implementazione: abilità {1}, TAP coerente con il testo normalizzato, distruzione globale risolta in pila; le creature possono rigenerarsi secondo il sottosistema attuale.",
       "dataConfidence": {
         "catalog": "high",
         "color": "source_imported",

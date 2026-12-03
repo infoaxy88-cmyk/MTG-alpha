@@ -1,14 +1,16 @@
 import { ManaManager } from "./ManaManager.js";
 import { UpkeepTriggerRegistry } from "./UpkeepTriggerRegistry.js";
+import { getEffectiveStats } from "./CombatStats.js";
 
 /** Turn lifecycle automation. Rules marked provisional are configurable and must be historically verified. */
 export class TurnManager {
-  constructor(gameState, { zoneManager, handLimit = 7, manaManager, upkeepRegistry, clearManaOnPhaseChange = false } = {}) {
+  constructor(gameState, { zoneManager, handLimit = 7, manaManager, upkeepRegistry, cardDatabase, clearManaOnPhaseChange = false } = {}) {
     this.state = gameState;
     this.zoneManager = zoneManager ?? null;
     this.handLimit = handLimit;
     this.manaManager = manaManager ?? new ManaManager(gameState);
     this.upkeepRegistry = upkeepRegistry ?? UpkeepTriggerRegistry.createAlphaDefaults();
+    this.cardDatabase = cardDatabase ?? null;
     this.clearManaOnPhaseChange = Boolean(clearManaOnPhaseChange);
   }
 
@@ -112,12 +114,30 @@ export class TurnManager {
     const playerId = this.state.turn.activePlayerId;
     const player = this.state.getPlayer(playerId);
     if (phase === "untap") {
-      const stasisActive = Object.values(this.state.cards).some(instance => instance.zone === "battlefield" && this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_untap"));
+      const stasisActive = Object.values(this.state.cards).some(instance => instance.zone === "battlefield" && this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_all_untap"));
       if (stasisActive) events.push({ type: "untap_phase_skipped_by_stasis", playerId });
-      for (const instance of Object.values(this.state.cards)) {
-        if (!stasisActive && instance.zone === "battlefield" && instance.controllerId === playerId && instance.tapped) {
+      const battlefield = Object.values(this.state.cards).filter(instance => instance.zone === "battlefield");
+      const winterOrbActive = battlefield.some(source => this.upkeepRegistry.hasStaticEffect(source.cardId, "skip_land_untap_except_one") && !source.tapped);
+      let landsUntapped = 0;
+      for (const instance of battlefield) {
+        if (instance.controllerId !== playerId || !instance.tapped) continue;
+        const skipsItsUntap = this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_untap") ||
+          this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_all_untap");
+        const meekstoneActive = battlefield.some(source =>
+          source.zone === "battlefield" && this.upkeepRegistry.hasStaticEffect(source.cardId, "skip_untap_power_greater_than_2"));
+        const definition = this.cardDatabase?.getById?.(instance.cardId);
+        const stats = getEffectiveStats(instance, definition);
+        const skipsForPower = meekstoneActive && stats?.power > 2 && /^Creature\b/i.test(definition?.type ?? "");
+        const isLand = /\bLand\b/i.test(definition?.type ?? "");
+        const skipsForWinterOrb = winterOrbActive && isLand && landsUntapped >= 1;
+        if (!stasisActive && !skipsItsUntap && !skipsForPower && !skipsForWinterOrb) {
           instance.tapped = false;
+          if (isLand && winterOrbActive) landsUntapped++;
           events.push({ type: "permanent_untapped", playerId, instanceId: instance.instanceId });
+        } else if (skipsForPower) {
+          events.push({ type: "permanent_untap_skipped_by_meekstone", playerId, instanceId: instance.instanceId, power: stats.power });
+        } else if (skipsForWinterOrb) {
+          events.push({ type: "land_untap_skipped_by_winter_orb", playerId, instanceId: instance.instanceId });
         }
       }
     }
@@ -126,9 +146,12 @@ export class TurnManager {
       for (const instance of battlefield) {
         const trigger = this.upkeepRegistry.get(instance.cardId);
         if (!trigger) continue;
-        const applies = trigger.scope === "each_player_upkeep" || instance.controllerId === playerId;
+        const applies = trigger.scope === "each_player_upkeep" ||
+          (trigger.scope === "controller_upkeep" && instance.controllerId === playerId) ||
+          (trigger.scope === "opponent_upkeep" && instance.controllerId !== playerId);
         if (!applies) continue;
-        if (trigger.effect?.type === "damage_active_player") {
+        if (trigger.effect?.type === "damage_active_player" &&
+            (!trigger.effect.requiresTappedSource || instance.tapped)) {
           const amount = trigger.effect.amount;
           player.life -= amount;
           events.push({ type: "upkeep_effect_resolved", cardId: instance.cardId, instanceId: instance.instanceId, playerId, effect: "damage_active_player", amount });
@@ -136,6 +159,19 @@ export class TurnManager {
             this.state.status = "finished";
             this.state.winnerId = this.state.getOpponent(playerId).id;
             events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId });
+          }
+        }
+        if (trigger.effect?.type === "damage_opponent_excess_hand") {
+          const amount = Math.max(0, player.zones.hand.length - 4);
+          if (amount > 0) {
+            player.life -= amount;
+            events.push({ type: "black_vise_damage", cardId: instance.cardId, instanceId: instance.instanceId,
+              playerId, sourceControllerId: instance.controllerId, amount, handSize: player.zones.hand.length });
+            if (player.life <= 0) {
+              this.state.status = "finished";
+              this.state.winnerId = instance.controllerId;
+              events.push({ type: "player_lost", playerId, winnerId: instance.controllerId });
+            }
           }
         }
         if (trigger.upkeepCost) {
@@ -152,16 +188,28 @@ export class TurnManager {
       }
     }
     if (phase === "draw") {
-      const topId = player.zones.library[0];
-      if (!topId) {
-        this.state.status = "finished";
-        this.state.winnerId = this.state.getOpponent(playerId).id;
-        events.push({ type: "draw_failed", playerId, winnerId: this.state.winnerId });
-      } else if (this.zoneManager) {
+      const drawOne = (reason = "normal") => {
+        const topId = player.zones.library[0];
+        if (!topId) {
+          this.state.status = "finished";
+          this.state.winnerId = this.state.getOpponent(playerId).id;
+          events.push({ type: "draw_failed", playerId, winnerId: this.state.winnerId, reason });
+          return false;
+        }
+        if (!this.zoneManager) throw new Error("ZoneManager necessario per automatizzare la pescata.");
         this.zoneManager.move(topId, "hand");
-        events.push({ type: "card_drawn", playerId, instanceId: topId });
-      } else {
-        throw new Error("ZoneManager necessario per automatizzare la pescata.");
+        events.push({ type: reason === "normal" ? "card_drawn" : "extra_card_drawn", playerId, instanceId: topId, reason });
+        return true;
+      };
+      if (drawOne("normal")) {
+        const mines = Object.values(this.state.cards).filter(instance => instance.zone === "battlefield" &&
+          this.upkeepRegistry.get(instance.cardId)?.scope === "each_player_draw" &&
+          this.upkeepRegistry.get(instance.cardId)?.effect?.type === "draw_extra_card" &&
+          (!this.upkeepRegistry.get(instance.cardId)?.effect?.requiresUntappedSource || !instance.tapped));
+        for (const mine of mines) {
+          if (!drawOne("howling_mine")) break;
+          events.push({ type: "howling_mine_extra_draw", playerId, instanceId: mine.instanceId, cardId: mine.cardId });
+        }
       }
     }
     if (phase === "cleanup" || phase === "end") {

@@ -1,5 +1,10 @@
 import { isSupportedAlphaAura } from "./AlphaAuraRegistry.js";
 import { canBlockCreature, hasAbility, hasProtectionFrom } from "./CombatStats.js";
+
+function getManaAbilityColors(ability) {
+  if (Array.isArray(ability.effect.colors)) return ability.effect.colors;
+  return ability.effect.color === "any_color" ? ["W", "U", "B", "R", "G"] : [ability.effect.color];
+}
 /** Generates only the deliberately small, currently supported action set. */
 export class LegalActionGenerator {
   constructor(gameState, cardDatabase, manaManager, spellRegistry, activatedAbilityRegistry, preventionAbilityRegistry) {
@@ -33,16 +38,27 @@ export class LegalActionGenerator {
       if (!source || source.controllerId !== playerId || source.tapped) continue;
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
-        if (!ability.isManaAbility) continue;
+        if (!ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
         if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
-        const colors = ability.effect.color === "any_color" ? ["W", "U", "B", "R", "G"] : [ability.effect.color];
+        const colors = getManaAbilityColors(ability);
         for (const chosenColor of colors) actions.push({
           id: `activate:${sourceId}:${ability.abilityKey}:${chosenColor}`, type: "activate_ability", playerId,
           instanceId: sourceId, cardId: source.cardId, abilityKey: ability.abilityKey, chosenColor,
-          label: ability.effect.color === "any_color" ? `${ability.label} (${chosenColor})` : ability.label
+          label: ability.effect.color === "any_color" || Array.isArray(ability.effect.colors) ? `${ability.label} (${chosenColor})` : ability.label
         });
       }
     }
+    // Artifact self-untap abilities are offered while their source is tapped.
+    for (const sourceId of player.zones.battlefield) {
+      const source = this.state.cards[sourceId];
+      if (!source || source.controllerId !== playerId || !source.tapped) continue;
+      for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
+        if (ability.effect.type !== "untap_self" || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
+        actions.push({ id: `activate:${sourceId}:${ability.abilityKey}`, type: "activate_ability", playerId,
+          instanceId: sourceId, cardId: source.cardId, abilityKey: ability.abilityKey, label: ability.label });
+      }
+    }
+
     // Basic lands produce their printed color as mana abilities.
     const basicLandColors = [
       ["Plains", "W"], ["Island", "U"], ["Swamp", "B"], ["Mountain", "R"], ["Forest", "G"]
@@ -64,6 +80,7 @@ export class LegalActionGenerator {
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
         if (ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
+        if (ability.timing === "controller_turn" && this.state.turn.activePlayerId !== playerId) continue;
         if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
         for (const target of this.#getAbilityTargets(ability, source.cardId, sourceId)) actions.push({
           id: `activate:${sourceId}:${ability.abilityKey}:${this.#targetKey(target)}`,
@@ -73,12 +90,47 @@ export class LegalActionGenerator {
         });
       }
     }
+    // Non-mana activated abilities can also be activated while the player has priority.
+    for (const sourceId of player.zones.battlefield) {
+      const source = this.state.cards[sourceId];
+      if (!source || source.controllerId !== playerId || source.tapped) continue;
+      const sourceDefinition = this.cardDatabase.getById(source.cardId);
+      for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
+        if (ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
+        if (ability.timing === "controller_turn" && this.state.turn.activePlayerId !== playerId) continue;
+        if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
+        for (const target of this.#getAbilityTargets(ability, source.cardId, sourceId)) actions.push({
+          id: `activate:${sourceId}:${ability.abilityKey}:${this.#targetKey(target)}`,
+          type: "activate_ability", playerId, instanceId: sourceId, cardId: source.cardId,
+          abilityKey: ability.abilityKey, target,
+          label: `${ability.label}${target.label ? ` — ${target.label}` : ""}`
+        });
+      }
+    }
+    if (window === "after_blockers") {
+      for (const artifactId of player.zones.battlefield) {
+        const artifact = this.state.cards[artifactId];
+        const prevention = artifact && this.preventionAbilityRegistry?.get(artifact.cardId);
+        if (!artifact || artifact.controllerId !== playerId || prevention?.mode !== "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
+        for (const attackerId of this.state.combat.attackers) {
+          const assigned = this.state.combat.blockers[attackerId];
+          const blockers = Array.isArray(assigned) ? assigned : assigned ? [assigned] : [];
+          const attacker = this.state.cards[attackerId];
+          if (blockers.length || !attacker || attacker.controllerId === playerId) continue;
+          const definition = this.cardDatabase.getById(attacker.cardId);
+          actions.push({ id: `forcefield:${artifactId}:${attackerId}`, type: "activate_forcefield", playerId,
+            instanceId: artifactId, sourceInstanceId: attackerId, cardId: artifact.cardId,
+            manaCost: prevention.manaCost, label: `${prevention.label}: ${definition?.name ?? "creatura"}` });
+        }
+      }
+      return actions;
+    }
     if (window !== "after_attackers") return actions;
     for (const enchantmentId of player.zones.battlefield) {
       const enchantment = this.state.cards[enchantmentId];
       if (!enchantment || enchantment.controllerId !== playerId) continue;
       const prevention = this.preventionAbilityRegistry?.get(enchantment.cardId);
-      if (!prevention || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
+      if (!prevention || prevention.mode === "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
       for (const sourceId of this.state.getOpponent(playerId).zones.battlefield) {
         const source = this.state.cards[sourceId];
         const definition = source && this.cardDatabase.getById(source.cardId);
@@ -93,12 +145,19 @@ export class LegalActionGenerator {
   }
 
   #targetKey(target) {
-    return target.kind === "player" ? `player-${target.playerId}` :
+    return target.kind === "none" ? "none" : target.kind === "player" ? `player-${target.playerId}` :
       target.kind === "creature" ? `creature-${target.instanceId}` :
       target.kind === "permanent" ? `permanent-${target.instanceId}` : `spell-${target.stackItemId}`;
   }
 
   #getAbilityTargets(ability, sourceCardId, sourceInstanceId = null) {
+    if (ability.targeting === "opponent_player") {
+      const opponent = this.state.getOpponent(this.state.turn.activePlayerId);
+      return opponent ? [{ kind: "player", playerId: opponent.id, label: opponent.name }] : [];
+    }
+    if (ability.effect.type === "destroy_global_artifacts_creatures_enchantments") {
+      return [{ kind: "none", label: "tutti i permanenti interessati" }];
+    }
     if (ability.targeting === "player_or_creature") return this.#getDamageTargets(sourceCardId);
     if (ability.targeting === "enchanted_creature") {
       const aura = sourceInstanceId && this.state.cards[sourceInstanceId];
@@ -190,13 +249,14 @@ export class LegalActionGenerator {
         const instance = this.state.cards[instanceId];
         if (!instance || instance.controllerId !== playerId || instance.tapped) continue;
         for (const ability of this.activatedAbilityRegistry?.get(instance.cardId) ?? []) {
-          if (!ability.isManaAbility) continue;
-          const colors = ability.effect.color === "any_color" ? ["W", "U", "B", "R", "G"] : [ability.effect.color];
+          if (!ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
+          if (ability.cost.tap && /^Creature\b/i.test(this.cardDatabase.getById(instance.cardId)?.type ?? "") && instance.enteredBattlefieldTurn >= this.state.turn.number) continue;
+          const colors = getManaAbilityColors(ability);
           for (const chosenColor of colors) actions.push({
             id: `activate:${instanceId}:${ability.abilityKey}:${chosenColor}`,
             type: "activate_ability", playerId, instanceId, cardId: instance.cardId,
             abilityKey: ability.abilityKey, chosenColor,
-            label: ability.effect.color === "any_color" ? `${ability.label} (${chosenColor})` : ability.label
+            label: ability.effect.color === "any_color" || Array.isArray(ability.effect.colors) ? `${ability.label} (${chosenColor})` : ability.label
           });
         }
       }
@@ -204,6 +264,16 @@ export class LegalActionGenerator {
     }
     const mustDiscard = phase === "discard" && player.zones.hand.length > 7;
     const actions = mustDiscard ? [] : [{ id: "advance_phase", type: "advance_phase", playerId, label: "Avanza fase" }];
+    // Basalt Monolith and Mana Vault can be untapped by paying their printed cost.
+    for (const sourceId of player.zones.battlefield) {
+      const source = this.state.cards[sourceId];
+      if (!source || source.controllerId !== playerId || !source.tapped) continue;
+      for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
+        if (ability.effect.type !== "untap_self" || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
+        actions.push({ id: `activate:${sourceId}:${ability.abilityKey}`, type: "activate_ability", playerId,
+          instanceId: sourceId, cardId: source.cardId, abilityKey: ability.abilityKey, label: ability.label });
+      }
+    }
     if (phase === "discard" && player.zones.hand.length > 7) {
       for (const instanceId of player.zones.hand) actions.push({ id: `discard:${instanceId}`, type: "discard_card", playerId, instanceId, label: "Scarta una carta" });
       return actions;
@@ -243,7 +313,7 @@ export class LegalActionGenerator {
         const enchantment = this.state.cards[enchantmentId];
         if (!enchantment || enchantment.controllerId !== playerId) continue;
         const prevention = this.preventionAbilityRegistry?.get(enchantment.cardId);
-        if (!prevention || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
+        if (!prevention || prevention.mode === "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
         for (const sourceId of this.state.getOpponent(playerId).zones.battlefield) {
           const source = this.state.cards[sourceId];
           const sourceDefinition = source && this.cardDatabase.getById(source.cardId);
@@ -262,7 +332,7 @@ export class LegalActionGenerator {
       const enchantment = this.state.cards[enchantmentId];
       if (!enchantment || enchantment.controllerId !== playerId) continue;
       const prevention = this.preventionAbilityRegistry?.get(enchantment.cardId);
-      if (!prevention || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
+      if (!prevention || prevention.mode === "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
       for (const sourceId of this.state.getOpponent(playerId).zones.battlefield) {
         const source = this.state.cards[sourceId];
         const sourceDefinition = source && this.cardDatabase.getById(source.cardId);
@@ -281,16 +351,16 @@ export class LegalActionGenerator {
       if (!instance || instance.controllerId !== playerId || instance.tapped) continue;
       const sourceDefinition = this.cardDatabase.getById(instance.cardId);
       for (const ability of this.activatedAbilityRegistry?.get(instance.cardId) ?? []) {
-        if (!ability.isManaAbility || (ability.cost.tap && instance.tapped)) continue;
+        if (!ability.isManaAbility || (ability.cost.tap && instance.tapped) || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
         if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && instance.enteredBattlefieldTurn >= this.state.turn.number) continue;
         if (ability.cost.sacrifice && instance.zone !== "battlefield") continue;
-        const colors = ability.effect.color === "any_color" ? ["W", "U", "B", "R", "G"] : [ability.effect.color];
+        const colors = getManaAbilityColors(ability);
         for (const chosenColor of colors) {
           actions.push({
             id: `activate:${instanceId}:${ability.abilityKey}:${chosenColor}`,
             type: "activate_ability", playerId, instanceId, cardId: instance.cardId,
             abilityKey: ability.abilityKey, chosenColor,
-            label: ability.effect.color === "any_color" ? `${ability.label} (${chosenColor})` : ability.label
+            label: ability.effect.color === "any_color" || Array.isArray(ability.effect.colors) ? `${ability.label} (${chosenColor})` : ability.label
           });
         }
       }
@@ -315,6 +385,7 @@ export class LegalActionGenerator {
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
         if (ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
+        if (ability.timing === "controller_turn" && this.state.turn.activePlayerId !== playerId) continue;
         if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
         for (const target of this.#getAbilityTargets(ability, source.cardId, sourceId)) actions.push({
           id: `activate:${sourceId}:${ability.abilityKey}:${this.#targetKey(target)}`,

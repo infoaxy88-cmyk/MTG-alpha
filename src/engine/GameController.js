@@ -59,6 +59,7 @@ export class GameController {
         return [{ type: "spell_fizzled", cardId, instanceId, reason: "illegal_aura_target" }];
       }
       const moved = this.zoneManager.move(instanceId, "battlefield", { controllerId: casterId });
+      if (cardId === "LEA-266") moved.tapped = true; // Nevinyrral's Disk enters tapped.
       if (isAura) {
         moved.attachedToInstanceId = target.instanceId;
         const auraDefinition = getAlphaAuraDefinition(cardId);
@@ -84,6 +85,49 @@ export class GameController {
       if (!ability || ability.isManaAbility) throw new Error("Abilità in pila non riconosciuta.");
       if (!this.#isActivatedTargetLegal(ability, cardId, target, sourceInstanceId)) {
         return [{ type: "activated_ability_fizzled", controllerId, sourceInstanceId, abilityKey, reason: "illegal_target" }];
+      }
+      if (ability.effect.type === "destroy_global_artifacts_creatures_enchantments") {
+        const events = [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+          effect: "destroy_global_artifacts_creatures_enchantments" }];
+        const battlefield = Object.values(this.state.cards).filter(permanent => permanent.zone === "battlefield");
+        for (const permanent of battlefield) {
+          const definition = this.cardDatabase.getById(permanent.cardId);
+          const type = definition?.type ?? "";
+          const affected = /\bArtifact\b|\bCreature\b|\bEnchantment\b/i.test(type);
+          if (!affected) continue;
+          if (/\bCreature\b/i.test(type)) {
+            const outcome = regenerateOrDestroyCreature({ state: this.state, zoneManager: this.zoneManager,
+              instance: permanent, reason: "nevinyrrals_disk" });
+            events.push(...outcome.events);
+          } else if (permanent.zone === "battlefield") {
+            this.zoneManager.move(permanent.instanceId, "graveyard");
+            events.push({ type: "permanent_destroyed_by_nevinyrrals_disk", instanceId: permanent.instanceId,
+              cardId: permanent.cardId, controllerId: permanent.controllerId });
+          }
+        }
+        return events;
+      }
+      if (ability.effect.type === "discard_opponent_choice") {
+        const targetPlayer = this.state.getPlayer(target.playerId);
+        if (!targetPlayer || targetPlayer.id === controllerId) {
+          return [{ type: "activated_ability_fizzled", controllerId, sourceInstanceId, abilityKey, reason: "illegal_target" }];
+        }
+        if (!targetPlayer.zones.hand.length) {
+          return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+            targetPlayerId: targetPlayer.id, effect: "discard_no_card_available" }];
+        }
+        // The affected opponent chooses. The current single-player AI uses a transparent
+        // heuristic: discard the highest mana-value card, preserving deterministic tests.
+        const chosenId = [...targetPlayer.zones.hand].sort((a, b) => {
+          const ca = this.cardDatabase.getById(this.state.cards[a]?.cardId);
+          const cb = this.cardDatabase.getById(this.state.cards[b]?.cardId);
+          return Number(cb?.manaValue ?? 0) - Number(ca?.manaValue ?? 0);
+        })[0];
+        const discarded = this.state.cards[chosenId];
+        this.zoneManager.move(chosenId, "graveyard");
+        return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey,
+          targetPlayerId: targetPlayer.id, effect: "discard", discardedInstanceId: chosenId,
+          discardedCardId: discarded.cardId, choicePolicy: "opponent_ai_highest_mana_value" }];
       }
       if (ability.effect.type === "damage") {
         if (target.kind === "player") {
@@ -148,6 +192,10 @@ export class GameController {
 
   #isActivatedTargetLegal(ability, sourceCardId, target, sourceInstanceId = null) {
     if (!target) return false;
+    if (ability.effect.type === "destroy_global_artifacts_creatures_enchantments") return target.kind === "none";
+    if (ability.targeting === "opponent_player") {
+      return target.kind === "player" && target.playerId === this.state.getOpponent(this.state.turn.activePlayerId)?.id;
+    }
     if (ability.targeting === "player_or_creature") {
       if (target.kind === "player") return Boolean(this.state.getPlayer(target.playerId));
       if (target.kind !== "creature") return false;
@@ -202,7 +250,7 @@ export class GameController {
         : candidate.type === "activate_ability"
           ? candidate.instanceId === command.instanceId && candidate.abilityKey === command.abilityKey && candidate.chosenColor === command.chosenColor &&
             (candidate.target ? JSON.stringify(candidate.target) === JSON.stringify(command.target) : !command.target)
-          : candidate.type === "activate_prevention"
+          : candidate.type === "activate_prevention" || candidate.type === "activate_forcefield"
             ? candidate.instanceId === command.instanceId && candidate.sourceInstanceId === command.sourceInstanceId
           : candidate.type === "tap_basic_land_for_mana"
           ? candidate.instanceId === command.instanceId && candidate.color === command.color
@@ -339,6 +387,7 @@ export class GameController {
     if (action.type === "cast_permanent") return this.#castPermanent(playerId, action);
     if (action.type === "activate_ability") return this.#activateAbility(playerId, action);
     if (action.type === "activate_prevention") return this.#activatePrevention(playerId, action);
+    if (action.type === "activate_forcefield") return this.#activateForcefield(playerId, action);
     if (action.type === "tap_basic_land_for_mana") {
       const land = this.state.cards[action.instanceId];
       if (!land || land.zone !== "battlefield" || land.controllerId !== playerId || land.tapped || !["W", "U", "B", "R", "G"].includes(action.color)) {
@@ -367,11 +416,34 @@ export class GameController {
       const ability = this.activatedAbilityRegistry.getByKey(action.cardId, action.abilityKey);
       const instance = this.state.cards[action.instanceId];
       if (!ability || !instance || instance.zone !== "battlefield" || instance.controllerId !== playerId ||
-          (ability.cost.tap && instance.tapped)) throw new Error("Fonte o costo dell'abilità non valido.");
+          (ability.timing === "controller_turn" && this.state.turn.activePlayerId !== playerId) ||
+          (ability.effect.type === "untap_self" ? !instance.tapped : (ability.cost.tap && instance.tapped))) throw new Error("Fonte o costo dell'abilità non valido.");
+      if (ability.effect.type === "untap_self") {
+        if (!instance.tapped || ability.cost.tap || ability.cost.sacrifice) throw new Error("Il permanente non può essere STAPpato con questa abilità.");
+        if (ability.cost.mana) {
+          const payment = this.manaManager.pay(playerId, ability.cost.mana);
+          if (!payment.paid) throw new Error("Mana insufficiente per STAPpare il permanente.");
+        }
+        instance.tapped = false;
+        const event = { type: "permanent_untapped_by_ability", playerId, instanceId: instance.instanceId,
+          cardId: instance.cardId, abilityKey: ability.abilityKey, manaCost: ability.cost.mana ?? "" };
+        this.state.addLog(event);
+        return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+      }
       if (ability.isManaAbility) {
-        const color = ability.effect.color === "any_color" ? action.chosenColor : ability.effect.color;
-        if (ability.effect.color === "any_color" && !["W", "U", "B", "R", "G"].includes(color)) {
-          throw new Error("Scegli un colore di mana valido.");
+        const sourceDefinition = this.cardDatabase.getById(instance.cardId);
+        if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && instance.enteredBattlefieldTurn >= this.state.turn.number) {
+          throw new Error("Una creatura non può attivare un'abilità con TAP nel turno in cui è entrata sotto il tuo controllo.");
+        }
+        if (ability.cost.sacrifice && instance.zone !== "battlefield") throw new Error("La fonte da sacrificare non è sul campo di battaglia.");
+        if (!this.manaManager.canPay(playerId, ability.cost.mana ?? "")) throw new Error("Mana insufficiente per attivare l'abilità.");
+        const allowedColors = Array.isArray(ability.effect.colors) ? ability.effect.colors :
+          ability.effect.color === "any_color" ? ["W", "U", "B", "R", "G"] : [ability.effect.color];
+        const color = action.chosenColor ?? ability.effect.color;
+        if (!allowedColors.includes(color)) throw new Error("Scegli un colore di mana consentito dall'abilità.");
+        if (ability.cost.mana) {
+          const payment = this.manaManager.pay(playerId, ability.cost.mana);
+          if (!payment.paid) throw new Error("Mana insufficiente per attivare l'abilità.");
         }
         if (ability.cost.tap) instance.tapped = true;
         if (ability.cost.sacrifice) this.zoneManager.move(action.instanceId, "graveyard");
@@ -427,6 +499,33 @@ export class GameController {
       this.state.preventionShields.push(shield);
       const event = { type: "damage_prevention_activated", playerId, sourceInstanceId: source.instanceId,
         sourceColor: ability.sourceColor, manaCost: ability.manaCost, shieldId: shield.id };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    } catch (error) { this.state.restore(before); return this.#reject(error.message); }
+  }
+
+  #activateForcefield(playerId, action) {
+    const before = this.state.snapshot();
+    try {
+      const ability = this.preventionAbilityRegistry.get(action.cardId);
+      const artifact = this.state.cards[action.instanceId];
+      const attacker = this.state.cards[action.sourceInstanceId];
+      const assigned = this.state.combat.blockers[action.sourceInstanceId];
+      const blockers = Array.isArray(assigned) ? assigned : assigned ? [assigned] : [];
+      if (!ability || ability.mode !== "forcefield" || !artifact || artifact.zone !== "battlefield" ||
+          artifact.controllerId !== playerId || !attacker || attacker.zone !== "battlefield" ||
+          !this.state.combat.attackers.includes(attacker.instanceId) || blockers.length ||
+          attacker.controllerId === playerId || playerId !== this.state.getOpponent(this.state.turn.activePlayerId).id ||
+          this.state.priority.window !== "after_blockers") {
+        throw new Error("Attivazione di Forcefield non legale: scegli una creatura attaccante non bloccata.");
+      }
+      const payment = this.manaManager.pay(playerId, ability.manaCost);
+      if (!payment.paid) throw new Error("Mana insufficiente per attivare Forcefield.");
+      const shield = { id: `shield-${this.state.preventionShields.length + 1}`, playerId,
+        sourceInstanceId: attacker.instanceId, turn: this.state.turn.number, consumed: false, reduceToOne: true };
+      this.state.preventionShields.push(shield);
+      const event = { type: "forcefield_activated", playerId, sourceInstanceId: attacker.instanceId,
+        manaCost: ability.manaCost, shieldId: shield.id };
       this.state.addLog(event);
       return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
     } catch (error) { this.state.restore(before); return this.#reject(error.message); }
@@ -527,6 +626,15 @@ export class GameController {
         const shield = this.state.preventionShields.find(item => !item.consumed && item.playerId === target.playerId && item.sourceInstanceId === source.instance.instanceId && item.turn === this.state.turn.number);
         if (shield) {
           shield.consumed = true;
+          if (shield.reduceToOne) {
+            const prevented = Math.max(0, amount - 1);
+            const player = this.state.getPlayer(target.playerId);
+            player.life -= Math.min(amount, 1);
+            events.push({ type: "forcefield_damage_reduced", playerId: target.playerId, sourceInstanceId: source.instance.instanceId,
+              damageDealt: Math.min(amount, 1), damagePrevented: prevented, shieldId: shield.id });
+            if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = attackingPlayerId; }
+            return;
+          }
           events.push({ type: "combat_damage_prevented", playerId: target.playerId, sourceInstanceId: source.instance.instanceId, amount, shieldId: shield.id });
           return;
         }

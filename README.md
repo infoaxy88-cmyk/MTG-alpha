@@ -1,3 +1,54 @@
+## Versione 0.55 — Winter Orb e Forcefield
+
+- **Winter Orb (LEA-275):** se STAPpato, durante la fase di STAP ogni giocatore può STAPpare al massimo una terra; creature e altri permanenti si STAPpano normalmente. Se Winter Orb è TAPpato, la restrizione non si applica.
+- **Forcefield (LEA-243):** paga `{1}` nella finestra di priorità dopo la dichiarazione dei bloccanti e scegli una creatura attaccante non bloccata. Il prossimo danno da combattimento che quella creatura infliggerebbe al controllore di Forcefield in quel turno viene ridotto a 1.
+- Aggiunti quattro test mirati: Winter Orb attivo e TAPpato, STAP delle creature, riduzione del danno e divieto di scegliere creature bloccate.
+
+**Semplificazioni:** l'ordine della terra che si STAPpa con Winter Orb è deterministico (ordine delle istanze sul campo); Forcefield si risolve immediatamente nella finestra di priorità, senza essere messo in pila. Il database conserva sia il testo storico Alpha sia quello normalizzato. Dettagli in `docs/ALPHA_ARTIFACTS_V0_55.md`.
+
+Verifiche eseguite: smoke test Node per Winter Orb e Forcefield; controllo sintattico dei file JavaScript; verifica database e integrità ZIP. Vitest e build Vite non eseguiti perché `node_modules` non è disponibile.
+
+---
+
+## Versione 0.54 — Nevinyrral's Disk e Disrupting Scepter
+
+La versione 0.54 aggiunge due abilità attivate di artefatti Alpha, gestite dal registry esplicito e dalla pila:
+
+- **Nevinyrral's Disk (LEA-266):** entra TAPpato. Dopo essere stato STAPpato, paga `{1}` e TAP per distruggere tutti gli artefatti, le creature e gli incantesimi, incluso il Disk; le terre non sono coinvolte. Le creature usano il sottosistema di rigenerazione già presente.
+- **Disrupting Scepter (LEA-242):** paga `{3}` e TAP durante il proprio turno per far scartare una carta all'avversario. L'IA sceglie deterministicamente la carta con valore di mana più alto.
+- Le abilità attivate non-mana registrate sono ora disponibili anche durante le finestre di priorità.
+
+**Semplificazioni:** per entrambe le carte il motore usa il costo con TAP del testo normalizzato, mentre il campo storico Alpha importato omette il simbolo TAP. La scelta di scarto dell'avversario è simulata da un'euristica deterministica. I dettagli sono in `docs/ALPHA_ACTIVATED_ARTIFACTS_V0_54.md`.
+
+Aggiunti test mirati per ingresso TAPpato, distruzione globale, rigenerazione, scarto e restrizione al turno del controllore. Smoke test Node e controlli sintattici eseguiti; Vitest e build Vite non eseguiti perché `node_modules` non è disponibile.
+
+---
+
+## Versione 0.53 — Black Vise, Howling Mine e Meekstone
+
+La versione 0.53 amplia gli effetti statici e gli inneschi degli artefatti Alpha, mantenendo il registro esplicito: il testo delle carte non viene interpretato automaticamente.
+
+- **Black Vise (LEA-233):** durante l'upkeep dell'avversario infligge 1 danno per ogni carta nella sua mano oltre la quarta. Il modello a due giocatori identifica automaticamente l'avversario; non è necessaria una scelta del bersaglio.
+- **Howling Mine (LEA-247):** durante la draw phase, ogni giocatore pesca una carta aggiuntiva se l'artefatto è STAPpato. Ogni copia STAPpata concede la propria pescata aggiuntiva.
+- **Meekstone (LEA-260):** durante la fase di untap impedisce lo STAP delle creature con forza effettiva superiore a 2. Sono considerati anche i modificatori numerici di forza già registrati nel motore.
+
+Aggiunti sei test mirati per soglie di Black Vise, pescata di Howling Mine e restrizione di STAP di Meekstone. Il supporto è limitato ai comportamenti descritti; non introduce ancora una gestione generale della pila per gli inneschi automatici.
+
+Verifiche eseguite: smoke test Node dei tre artefatti, controllo sintattico dei file JavaScript e integrità ZIP. Vitest e build Vite non eseguiti perché `node_modules` non è disponibile nell'ambiente.
+
+---
+
+## Versione 0.52 — artefatti di mana e abilità di STAP
+
+La versione 0.52 aggiunge il supporto esplicito a Basalt Monolith e Mana Vault: entrambi producono tre mana incolori e non si STAPpano durante la normale fase di untap; Basalt Monolith si STAPpa pagando {3}, Mana Vault pagando {4}. Mana Vault infligge inoltre 1 danno al proprio controllore durante il suo upkeep se è ancora TAP, in accordo con il testo Alpha importato nel database. Le abilità di STAP sono risolte immediatamente come semplificazione del prototipo, senza pila.
+
+
+## Versione 0.51 — abilità di mana Alpha aggiuntive
+
+La versione 0.51 amplia il registro esplicito delle abilità di mana: Birds of Paradise, le nove terre doppie presenti nel database Alpha e Celestial Prism. Le scelte di colore sono limitate ai colori consentiti dal testo della carta. Celestial Prism paga correttamente il costo generico `{2}` prima di TAP e produzione del mana. Le abilità mana continuano a risolversi immediatamente, senza usare la pila.
+
+Sono stati aggiunti test mirati per scelta del colore, debolezza da evocazione, restrizioni delle terre doppie e pagamento del costo di Celestial Prism.
+
 ## v0.50 — Pubblicazione su GitHub Pages
 
 - Aggiunto il workflow GitHub Actions `.github/workflows/deploy-pages.yml`: a ogni push su `main` o `master` compila il progetto e pubblica automaticamente `dist/` su GitHub Pages. È disponibile anche l'avvio manuale da Actions.
@@ -25,7 +76,7 @@ A ogni successivo push su `main` o `master`, il sito verrà ricostruito e aggior
 ## v0.49
 - Anteprima: visualizzazione Forza/Costituzione per le creature, in partita, negozio, collezione ed editor del mazzo.
 
-# Magic Alpha — Prototipo giocabile v0.50
+# Magic Alpha — Prototipo giocabile v0.55
 
 ## Novità v0.47 — anteprima dettagliata delle carte
 
@@ -379,3 +430,10 @@ Vedi `docs/VERIFICATION_V0_46.md`.
 ## v0.48 — Anteprima carte in negozio e collezione
 
 L'anteprima ingrandita delle carte è ora disponibile anche dalle offerte di carte singole del negozio, dalla collezione e dalle liste dell'editor del mazzo. È sufficiente cliccare sul riquadro informativo della carta; il pulsante di acquisto e i controlli per aggiungere/rimuovere carte restano separati. Le aree interattive supportano anche Invio e Barra spaziatrice da tastiera. Il pannello mostra nome, costo in mana, rarità, abilità riconosciute e testo delle regole disponibile nel database.
+
+
+## v0.55 — Winter Orb e Forcefield
+
+- Winter Orb (LEA-275): se STAPpato, durante la fase di STAP limita a una la terra che ciascun giocatore può STAPpare; creature e altri permanenti si STAPpano normalmente.
+- Forcefield (LEA-243): durante la finestra di priorità dopo la dichiarazione dei bloccanti, paga {1} e scegli una creatura attaccante non bloccata; il prossimo danno da combattimento che quella creatura infliggerebbe al controllore di Forcefield in questo turno viene ridotto a 1.
+- I due comportamenti sono registrati esplicitamente; il testo Alpha originale è conservato nel database.

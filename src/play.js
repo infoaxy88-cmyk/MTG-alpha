@@ -47,7 +47,7 @@ function setupGame() {
   state = new GameState({ players:[{id:HUMAN,name:"Tu"},{id:AI,name:"Custode della Montagna"}], activePlayerId:HUMAN });
   zones = new ZoneManager(state,db);
   mana = new ManaManager(state);
-  turns = new TurnManager(state,{zoneManager:zones,manaManager:mana,clearManaOnPhaseChange:true});
+  turns = new TurnManager(state,{zoneManager:zones,manaManager:mana,cardDatabase:db,clearManaOnPhaseChange:true});
   controller = new GameController({gameState:state,zoneManager:zones,turnManager:turns,cardDatabase:db,manaManager:mana});
   const humanDeck = deckBuilder.getDeck();
   if (!deckBuilder.getValidation().valid) throw new Error("Il mazzo deve contenere esattamente 40 carte valide prima di iniziare il duello.");
@@ -336,7 +336,7 @@ function render(){
   const log=$("game-log");log.replaceChildren();for(const line of logLines){const li=document.createElement("li");li.textContent=line;log.append(li);}
   renderShop();
 }
-function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata"};return names[event.type]??event.type;}
+function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata",extra_card_drawn:"Pescata aggiuntiva",howling_mine_extra_draw:"Howling Mine: pescata aggiuntiva",black_vise_damage:"Black Vise: danno all’avversario",permanent_untap_skipped_by_meekstone:"Meekstone: creatura non STAPpata"};return names[event.type]??event.type;}
 function dispatch(playerId,action){const result=controller.dispatch(playerId,action);if(!result.ok){addLog(`Azione rifiutata: ${result.error?.message??"errore"}`);return false;}for(const event of result.events??[])addLog(`${playerId===HUMAN?"Tu":"Custode"}: ${eventDescription(event)}`);return true;}
 function performHumanAction(action){if(actionBusy||state.status!=="in_progress")return;actionBusy=true;const ok=dispatch(HUMAN,action);actionBusy=false;if(ok){render();runAi();}else render();}
 function chooseAiAction(actions){
