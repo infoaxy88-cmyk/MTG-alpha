@@ -105,7 +105,7 @@ function cardElement(instance, owner) {
   const name=document.createElement("div"); name.className="card-name"; name.textContent=def?.name??instance.cardId;
   const type=document.createElement("div"); type.className="card-type"; type.textContent=def?.type??"Carta";
   const stats=document.createElement("div"); stats.className="card-stats";
-  stats.textContent=/^Creature\b/i.test(def?.type??"")?`${def.power??"?"}/${def.toughness??"?"}`:(def?.manaCost??"");
+  stats.textContent=/\bCreature\b/i.test(def?.type??"")?`${def.power??"?"}/${def.toughness??"?"}`:(def?.manaCost??"");
   node.append(name,type);
   const abilities=Array.isArray(def?.abilities)?def.abilities.filter(Boolean):[];
   if(abilities.length){
@@ -144,7 +144,7 @@ function openCardPreview(def) {
   $("card-preview-cost").textContent=def.manaCost||"Nessun costo di mana";
   $("card-preview-rarity").textContent=rarityLabel(def.rarity);
   const creatureStats=$("card-preview-stats");
-  const isCreature=/^Creature\b/i.test(def.type??"");
+  const isCreature=/\bCreature\b/i.test(def.type??"");
   creatureStats.hidden=!isCreature;
   $("card-preview-pt").textContent=isCreature?`${def.power??"?"}/${def.toughness??"?"}`:"—";
   const abilities=$("card-preview-abilities");

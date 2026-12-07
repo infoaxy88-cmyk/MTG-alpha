@@ -1,11 +1,14 @@
-import { isSupportedAlphaAura } from "./AlphaAuraRegistry.js";
-import { canBlockCreature, hasAbility, hasProtectionFrom } from "./CombatStats.js";
+import { getAlphaAuraDefinition, isSupportedAlphaAura } from "./AlphaAuraRegistry.js";
+import { getCatalogSpell } from "./AlphaSpellCatalog.js";
+import { canBlockCreature, getEffectiveDefinition, getEffectiveStats, getLandTypes, hasAbility, hasProtectionFrom, isCreature, isWall } from "./CombatStats.js";
 
 function getManaAbilityColors(ability) {
   if (Array.isArray(ability.effect.colors)) return ability.effect.colors;
   return ability.effect.color === "any_color" ? ["W", "U", "B", "R", "G"] : [ability.effect.color];
 }
 /** Generates only the deliberately small, currently supported action set. */
+const manaValueOf = (cost = "") => [...String(cost).matchAll(/\{(\d+|[WUBRGC])\}/g)].reduce((n, m) => n + (Number(m[1]) || 1), 0);
+
 export class LegalActionGenerator {
   constructor(gameState, cardDatabase, manaManager, spellRegistry, activatedAbilityRegistry, preventionAbilityRegistry) {
     this.state = gameState;
@@ -14,6 +17,21 @@ export class LegalActionGenerator {
     this.spellRegistry = spellRegistry;
     this.activatedAbilityRegistry = activatedAbilityRegistry;
     this.preventionAbilityRegistry = preventionAbilityRegistry;
+  }
+
+  /** Definition of a battlefield instance seen through its modifiers (granted keywords, protection). */
+  #effective(instance) {
+    return instance ? getEffectiveDefinition(instance, this.cardDatabase.getById(instance.cardId)) : null;
+  }
+
+  /** Basic land types controlled by a player (landwalk). */
+  #landTypesOf(playerId) {
+    const types = new Set();
+    for (const id of this.state.getPlayer(playerId)?.zones.battlefield ?? []) {
+      const land = this.state.cards[id];
+      if (land) for (const type of getLandTypes(this.cardDatabase.getById(land.cardId))) types.add(type);
+    }
+    return types;
   }
 
   getPriorityResponseActions(playerId, window) {
@@ -25,12 +43,31 @@ export class LegalActionGenerator {
       const instance = this.state.cards[instanceId];
       const definition = instance && this.cardDatabase.getById(instance.cardId);
       if (!definition || !/^Instant\b/i.test(definition.type ?? "") || !this.spellRegistry?.has(definition.id)) continue;
-      if (/{X}/i.test(definition.manaCost ?? "") || !this.manaManager.canPay(playerId, definition.manaCost ?? "")) continue;
       if (this.state.priority?.stack.some(item => item.kind === "instant_spell" && item.payload.instanceId === instanceId)) continue;
-      const targets = this.#getInstantTargets(definition.id, playerId);
-      for (const target of targets) actions.push({ id: `cast_instant:${instanceId}:${this.#targetKey(target)}`, type: "cast_instant", playerId,
-        instanceId, cardId: definition.id, manaCost: definition.manaCost ?? "", target,
-        label: `Lancia ${definition.name}${target.label ? ` — ${target.label}` : ""}` });
+      for (const target of this.#getInstantTargets(definition.id, playerId)) {
+        for (const { cost, x } of this.#costVariants(definition, playerId, target)) {
+          if (!this.manaManager.canPay(playerId, cost)) continue;
+          actions.push({ id: `cast_instant:${instanceId}:${this.#targetKey(target)}${x === undefined ? "" : `:x${x}`}`, type: "cast_instant", playerId,
+            instanceId, cardId: definition.id, manaCost: cost, target, ...(x === undefined ? {} : { x }),
+            label: `Lancia ${definition.name}${x === undefined ? "" : ` (X=${x})`}${target.label ? ` — ${target.label}` : ""}` });
+        }
+      }
+    }
+    // Enchantments that counter spells of a colour (Deathgrip, Lifeforce) resolve immediately, like an interrupt.
+    for (const sourceId of player.zones.battlefield) {
+      const source = this.state.cards[sourceId];
+      if (!source || source.controllerId !== playerId) continue;
+      for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
+        if (ability.effect.type !== "counter_spell_of_color" || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
+        for (const item of this.state.priority?.stack ?? []) {
+          if (!["instant_spell", "sorcery_spell", "permanent_spell"].includes(item.kind)) continue;
+          const spellDefinition = this.cardDatabase.getById(item.payload.cardId);
+          if (!(spellDefinition?.color ?? []).includes(ability.effect.color)) continue;
+          actions.push({ id: `activate:${sourceId}:${ability.abilityKey}:${item.id}`, type: "activate_ability", playerId,
+            instanceId: sourceId, cardId: source.cardId, abilityKey: ability.abilityKey,
+            target: { kind: "spell", stackItemId: item.id, label: `magia ${spellDefinition.name}` }, label: `${ability.label} — ${spellDefinition.name}` });
+        }
+      }
     }
     // Mana abilities remain immediate and do not use the stack.
     for (const sourceId of player.zones.battlefield) {
@@ -39,7 +76,7 @@ export class LegalActionGenerator {
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
         if (!ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
-        if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
+        if (ability.cost.tap && /\bCreature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
         const colors = getManaAbilityColors(ability);
         for (const chosenColor of colors) actions.push({
           id: `activate:${sourceId}:${ability.abilityKey}:${chosenColor}`, type: "activate_ability", playerId,
@@ -81,7 +118,7 @@ export class LegalActionGenerator {
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
         if (ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
         if (ability.timing === "controller_turn" && this.state.turn.activePlayerId !== playerId) continue;
-        if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
+        if (ability.cost.tap && /\bCreature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
         for (const target of this.#getAbilityTargets(ability, source.cardId, sourceId)) actions.push({
           id: `activate:${sourceId}:${ability.abilityKey}:${this.#targetKey(target)}`,
           type: "activate_ability", playerId, instanceId: sourceId, cardId: source.cardId,
@@ -98,7 +135,7 @@ export class LegalActionGenerator {
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
         if (ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
         if (ability.timing === "controller_turn" && this.state.turn.activePlayerId !== playerId) continue;
-        if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
+        if (ability.cost.tap && /\bCreature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
         for (const target of this.#getAbilityTargets(ability, source.cardId, sourceId)) actions.push({
           id: `activate:${sourceId}:${ability.abilityKey}:${this.#targetKey(target)}`,
           type: "activate_ability", playerId, instanceId: sourceId, cardId: source.cardId,
@@ -145,12 +182,21 @@ export class LegalActionGenerator {
   }
 
   #targetKey(target) {
-    return target.kind === "none" ? "none" : target.kind === "player" ? `player-${target.playerId}` :
-      target.kind === "creature" ? `creature-${target.instanceId}` :
-      target.kind === "permanent" ? `permanent-${target.instanceId}` : `spell-${target.stackItemId}`;
+    if (target.kind === "none") return "none";
+    const id = target.instanceId ?? target.playerId ?? target.stackItemId ?? target.cardId ?? "x";
+    return `${target.kind}-${id}${target.mode ? `-${target.mode}` : ""}`;
   }
 
   #getAbilityTargets(ability, sourceCardId, sourceInstanceId = null) {
+    if (ability.targeting === "self") {
+      const source = this.state.cards[sourceInstanceId];
+      return source?.zone === "battlefield" ? [{ kind: "creature", instanceId: sourceInstanceId, label: this.cardDatabase.getById(source.cardId)?.name }] : [];
+    }
+    if (ability.targeting === "wall") return this.#getCreatureTargets(sourceCardId).filter(t => isWall(this.#effective(this.state.cards[t.instanceId])));
+    if (ability.targeting === "permanent_of_color") {
+      return this.#catalogTargets("blast:" + ability.effect.color, sourceCardId, null).filter(t => t.kind === "permanent");
+    }
+    if (!ability.targeting && ability.effect.type !== "untap_self") return [{ kind: "none", label: "" }];
     if (ability.targeting === "opponent_player") {
       const opponent = this.state.getOpponent(this.state.turn.activePlayerId);
       return opponent ? [{ kind: "player", playerId: opponent.id, label: opponent.name }] : [];
@@ -162,8 +208,8 @@ export class LegalActionGenerator {
     if (ability.targeting === "enchanted_creature") {
       const aura = sourceInstanceId && this.state.cards[sourceInstanceId];
       const creature = aura?.attachedToInstanceId && this.state.cards[aura.attachedToInstanceId];
-      const definition = creature && this.cardDatabase.getById(creature.cardId);
-      return creature?.zone === "battlefield" && /^Creature\b/i.test(definition?.type ?? "") &&
+      const definition = this.#effective(creature || null);
+      return creature?.zone === "battlefield" && /\bCreature\b/i.test(definition?.type ?? "") &&
         !hasProtectionFrom(definition, this.cardDatabase.getById(sourceCardId))
         ? [{ kind: "creature", instanceId: creature.instanceId, label: definition.name }]
         : [];
@@ -174,7 +220,7 @@ export class LegalActionGenerator {
       const definition = instance && this.cardDatabase.getById(instance.cardId);
       if (!instance || !definition) continue;
       if (ability.targeting === "tapped_creature") {
-        if (/^Creature\b/i.test(definition.type ?? "") && instance.tapped) {
+        if (/\bCreature\b/i.test(definition.type ?? "") && instance.tapped) {
           targets.push({ kind: "creature", instanceId, label: definition.name });
         }
       } else if (ability.targeting === "artifact_creature_land") {
@@ -191,8 +237,8 @@ export class LegalActionGenerator {
     const sourceDefinition = this.cardDatabase.getById(sourceCardId);
     for (const player of this.state.players) for (const instanceId of player.zones.battlefield) {
       const instance = this.state.cards[instanceId];
-      const definition = instance && this.cardDatabase.getById(instance.cardId);
-      if (instance && /^Creature\b/i.test(definition?.type ?? "") && !hasProtectionFrom(definition, sourceDefinition)) {
+      const definition = this.#effective(instance);
+      if (instance && /\bCreature\b/i.test(definition?.type ?? "") && !hasProtectionFrom(definition, sourceDefinition)) {
         targets.push({ kind: "creature", instanceId, label: definition.name });
       }
     }
@@ -204,8 +250,8 @@ export class LegalActionGenerator {
     const targets = this.state.players.map(player => ({ kind: "player", playerId: player.id, label: player.name }));
     for (const player of this.state.players) for (const instanceId of player.zones.battlefield) {
       const instance = this.state.cards[instanceId];
-      const definition = instance && this.cardDatabase.getById(instance.cardId);
-      if (!definition || !/^Creature\b/i.test(definition.type ?? "")) continue;
+      const definition = this.#effective(instance);
+      if (!definition || !/\bCreature\b/i.test(definition.type ?? "")) continue;
       // Protection prevents targeting as well as damage.
       if (hasProtectionFrom(definition, sourceDefinition)) continue;
       const toughness = Number(definition.toughness) + (instance.modifiers ?? []).reduce((n, m) => n + Number(m.toughness ?? 0), 0);
@@ -214,7 +260,98 @@ export class LegalActionGenerator {
     return targets;
   }
 
+  /** Gloom (LEA-110): white spells cost {3} more. */
+  #taxed(definition, cost) {
+    const gloom = Object.values(this.state.cards).some(c => c.zone === "battlefield" && c.cardId === "LEA-110");
+    return gloom && (definition.color ?? []).includes("W") ? `${cost}{3}` : cost;
+  }
+
+  #auraTargets(cardId, playerId) {
+    const kind = getAlphaAuraDefinition(cardId)?.enchant ?? "creature";
+    if (kind === "land" || kind === "artifact") return this.#catalogTargets(kind, cardId, playerId);
+    const creatures = this.#getCreatureTargets(cardId);
+    if (kind === "wall") return creatures.filter(t => isWall(this.#effective(this.state.cards[t.instanceId])));
+    if (kind === "flying_creature") return creatures.filter(t => hasAbility(this.#effective(this.state.cards[t.instanceId]), "Flying"));
+    return creatures;
+  }
+
+  /** Concrete {cost, x} options for a spell; X spells get one option per affordable X (max 10). */
+  #costVariants(definition, playerId, target = null) {
+    const printed = definition.manaCost ?? "";
+    if (!/{X}/i.test(printed)) return [{ cost: this.#taxed(definition, printed), x: undefined }];
+    const spell = getCatalogSpell(definition.id);
+    if (!spell?.x) return [];
+    const build = x => this.#taxed(definition, printed.replace(/\{X\}/i, (spell.x.color ? `{${spell.x.color}}` : "{1}").repeat(x)));
+    if (spell.x.mode === "target_cost") {
+      const item = target?.kind === "spell" && this.state.priority?.stack.find(i => i.id === target.stackItemId);
+      const x = item ? manaValueOf(this.cardDatabase.getById(item.payload.cardId)?.manaCost) : -1;
+      return x >= 0 && this.manaManager.canPay(playerId, build(x)) ? [{ cost: build(x), x }] : [];
+    }
+    const out = [];
+    for (let x = 1; x <= 10 && this.manaManager.canPay(playerId, build(x)); x++) out.push({ cost: build(x), x });
+    return out;
+  }
+
+  #catalogTargets(spec, cardId, playerId) {
+    if (spec === "none") return [{ kind: "none" }];
+    if (spec.startsWith("blast:")) {
+      const color = spec.slice(6);
+      const spells = this.#catalogTargets("spell", cardId, playerId).filter(t => {
+        const item = this.state.priority.stack.find(i => i.id === t.stackItemId);
+        return (this.cardDatabase.getById(item.payload.cardId)?.color ?? []).includes(color);
+      });
+      const permanents = [];
+      for (const player of this.state.players) for (const instanceId of player.zones.battlefield) {
+        const definition = this.#effective(this.state.cards[instanceId]);
+        if (definition && (definition.color ?? []).includes(color) && !hasProtectionFrom(definition, this.cardDatabase.getById(cardId))) {
+          permanents.push({ kind: "permanent", instanceId, label: definition.name });
+        }
+      }
+      return [...spells, ...permanents];
+    }
+    if (spec === "library_card") {
+      const seen = new Set();
+      return (this.state.getPlayer(playerId)?.zones.library ?? []).filter(id => {
+        const cardId2 = this.state.cards[id]?.cardId;
+        if (seen.has(cardId2)) return false; seen.add(cardId2); return true;
+      }).map(id => ({ kind: "library_card", instanceId: id, label: this.cardDatabase.getById(this.state.cards[id].cardId)?.name }));
+    }
+    if (spec === "player") return this.state.players.map(p => ({ kind: "player", playerId: p.id, label: p.name }));
+    if (spec === "opponent") { const o = this.state.getOpponent(playerId); return [{ kind: "none", label: o.name }]; }
+    if (spec === "spell") return (this.state.priority?.stack ?? [])
+      .filter(item => ["instant_spell", "sorcery_spell", "permanent_spell"].includes(item.kind))
+      .map(item => ({ kind: "spell", stackItemId: item.id, label: `magia ${this.cardDatabase.getById(item.payload.cardId)?.name ?? item.payload.cardId}` }));
+    if (spec === "player_or_creature") return this.#getDamageTargets(cardId);
+    if (spec === "creature") return this.#getCreatureTargets(cardId);
+    if (spec === "own_creature") return this.#getCreatureTargets(cardId).filter(t => this.state.cards[t.instanceId].controllerId === playerId);
+    if (spec === "wall") return this.#getCreatureTargets(cardId).filter(t => isWall(this.#effective(this.state.cards[t.instanceId])));
+    if (spec === "own_graveyard_creature" || spec === "own_graveyard_card") {
+      return (this.state.getPlayer(playerId)?.zones.graveyard ?? []).filter(id => {
+        const d = this.cardDatabase.getById(this.state.cards[id]?.cardId);
+        return spec === "own_graveyard_card" || isCreature(d);
+      }).map(id => ({ kind: "graveyard_card", instanceId: id, label: this.cardDatabase.getById(this.state.cards[id].cardId)?.name }));
+    }
+    const wanted = {
+      land: d => /\bLand\b/i.test(d.type ?? ""),
+      artifact: d => /\bArtifact\b/i.test(d.type ?? ""),
+      artifact_or_enchantment: d => /\b(Artifact|Enchantment)\b/i.test(d.type ?? ""),
+      tappable: d => /\b(Land|Creature|Artifact)\b/i.test(d.type ?? "")
+    }[spec];
+    if (!wanted) return [];
+    const sourceDefinition = this.cardDatabase.getById(cardId);
+    const targets = [];
+    for (const player of this.state.players) for (const instanceId of player.zones.battlefield) {
+      const instance = this.state.cards[instanceId];
+      const definition = this.#effective(instance);
+      if (!definition || !wanted(definition) || hasProtectionFrom(definition, sourceDefinition)) continue;
+      targets.push({ kind: "permanent", instanceId, label: definition.name });
+    }
+    return targets;
+  }
+
   #getInstantTargets(cardId, playerId) {
+    const catalog = getCatalogSpell(cardId);
+    if (catalog) return this.#catalogTargets(catalog.targeting, cardId, playerId);
     if (cardId === "LEA-098") return [{ kind: "none" }];
     if (cardId === "LEA-017") return this.#getCreatureTargets(cardId);
     if (cardId === "LEA-161") return this.#getDamageTargets(cardId);
@@ -250,7 +387,7 @@ export class LegalActionGenerator {
         if (!instance || instance.controllerId !== playerId || instance.tapped) continue;
         for (const ability of this.activatedAbilityRegistry?.get(instance.cardId) ?? []) {
           if (!ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
-          if (ability.cost.tap && /^Creature\b/i.test(this.cardDatabase.getById(instance.cardId)?.type ?? "") && instance.enteredBattlefieldTurn >= this.state.turn.number) continue;
+          if (ability.cost.tap && /\bCreature\b/i.test(this.cardDatabase.getById(instance.cardId)?.type ?? "") && instance.enteredBattlefieldTurn >= this.state.turn.number) continue;
           const colors = getManaAbilityColors(ability);
           for (const chosenColor of colors) actions.push({
             id: `activate:${instanceId}:${ability.abilityKey}:${chosenColor}`,
@@ -281,9 +418,10 @@ export class LegalActionGenerator {
     if (phase === "declare_attackers") {
       for (const instanceId of player.zones.battlefield) {
         const instance = this.state.cards[instanceId];
-        const definition = instance && this.cardDatabase.getById(instance.cardId);
-        if (definition && /^Creature\b/i.test(definition.type ?? "") &&
-            !hasAbility(definition, "Defender") && !instance.tapped && instance.enteredBattlefieldTurn < this.state.turn.number &&
+        const definition = this.#effective(instance);
+        if (definition && /\bCreature\b/i.test(definition.type ?? "") &&
+            !hasAbility(definition, "Defender") && !instance.tapped &&
+            (!["LEA-070", "LEA-076"].includes(definition.id) || this.#landTypesOf(this.state.getOpponent(playerId).id).has("Island")) && (instance.enteredBattlefieldTurn < this.state.turn.number || hasAbility(definition, "Haste")) &&
             !this.state.combat.attackers.includes(instanceId)) {
           actions.push({ id: `declare_attacker:${instanceId}`, type: "declare_attacker", playerId,
             instanceId, label: `Attacca con ${definition.name}` });
@@ -298,10 +436,11 @@ export class LegalActionGenerator {
       for (const attackerId of this.state.combat.attackers) {
         for (const blockerId of opponent.zones.battlefield) {
           const blocker = this.state.cards[blockerId];
-          const definition = blocker && this.cardDatabase.getById(blocker.cardId);
+          const definition = this.#effective(blocker);
           const attacker = this.state.cards[attackerId];
-          const attackerDefinition = attacker && this.cardDatabase.getById(attacker.cardId);
-          if (definition && canBlockCreature(definition, attackerDefinition) && !blocker.tapped && !usedBlockers.has(blockerId)) {
+          const attackerDefinition = this.#effective(attacker);
+          if (definition && canBlockCreature(definition, attackerDefinition, { defenderLandTypes: this.#landTypesOf(playerId),
+            attackerPower: getEffectiveStats(attacker, attackerDefinition, { state: this.state, cardDatabase: this.cardDatabase })?.power }) && !blocker.tapped && !usedBlockers.has(blockerId)) {
             actions.push({ id: `block:${attackerId}:${blockerId}`, type: "declare_blocker", playerId,
               attackerInstanceId: attackerId, blockerInstanceId: blockerId,
               label: `Blocca ${attackerId} con ${definition.name}` });
@@ -352,7 +491,7 @@ export class LegalActionGenerator {
       const sourceDefinition = this.cardDatabase.getById(instance.cardId);
       for (const ability of this.activatedAbilityRegistry?.get(instance.cardId) ?? []) {
         if (!ability.isManaAbility || (ability.cost.tap && instance.tapped) || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
-        if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && instance.enteredBattlefieldTurn >= this.state.turn.number) continue;
+        if (ability.cost.tap && /\bCreature\b/i.test(sourceDefinition?.type ?? "") && instance.enteredBattlefieldTurn >= this.state.turn.number) continue;
         if (ability.cost.sacrifice && instance.zone !== "battlefield") continue;
         const colors = getManaAbilityColors(ability);
         for (const chosenColor of colors) {
@@ -386,7 +525,7 @@ export class LegalActionGenerator {
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
         if (ability.isManaAbility || !this.manaManager.canPay(playerId, ability.cost.mana ?? "")) continue;
         if (ability.timing === "controller_turn" && this.state.turn.activePlayerId !== playerId) continue;
-        if (ability.cost.tap && /^Creature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
+        if (ability.cost.tap && /\bCreature\b/i.test(sourceDefinition?.type ?? "") && source.enteredBattlefieldTurn >= this.state.turn.number) continue;
         for (const target of this.#getAbilityTargets(ability, source.cardId, sourceId)) actions.push({
           id: `activate:${sourceId}:${ability.abilityKey}:${this.#targetKey(target)}`,
           type: "activate_ability", playerId, instanceId: sourceId, cardId: source.cardId,
@@ -418,18 +557,22 @@ export class LegalActionGenerator {
       const definition = instance && this.cardDatabase.getById(instance.cardId);
       if (!definition || !/^Sorcery\b/i.test(definition.type ?? "")) continue;
       if (!this.spellRegistry?.has(definition.id)) continue;
-      const cost = definition.manaCost ?? "";
-      if (/{X}/i.test(cost)) continue;
-      if (!this.manaManager.canPay(playerId, cost)) continue;
-      actions.push({
-        id: `cast_sorcery:${instanceId}`,
-        type: "cast_sorcery",
-        playerId,
-        instanceId,
-        cardId: definition.id,
-        manaCost: cost,
-        label: `Lancia ${definition.name}`
-      });
+      for (const target of this.#getInstantTargets(definition.id, playerId)) {
+        for (const { cost, x } of this.#costVariants(definition, playerId, target)) {
+          if (!this.manaManager.canPay(playerId, cost)) continue;
+          actions.push({
+            id: `cast_sorcery:${instanceId}:${this.#targetKey(target)}${x === undefined ? "" : `:x${x}`}`,
+            type: "cast_sorcery", playerId, instanceId, cardId: definition.id, manaCost: cost,
+            ...(target.kind === "none" ? {} : { target }), ...(x === undefined ? {} : { x }),
+            label: `Lancia ${definition.name}${x === undefined ? "" : ` (X=${x})`}${target.label ? ` — ${target.label}` : ""}`
+          });
+        }
+      }
+    }
+
+    // Instants may also be cast proactively in a main phase when nothing is on the stack.
+    if (/^main/.test(phase) && !this.state.priority?.open) {
+      actions.push(...this.getPriorityResponseActions(playerId, null).filter(a => a.type === "cast_instant"));
     }
 
     // Supported permanent casting: creatures, artifacts, non-Aura enchantments,
@@ -442,9 +585,9 @@ export class LegalActionGenerator {
       const supported = /^(Creature|Artifact)\b/i.test(type) ||
         (/^Enchantment\b/i.test(type) && !isAura) || (isAura && isSupportedAlphaAura(definition?.id));
       if (!supported || !definition || /{X}/i.test(definition.manaCost ?? "")) continue;
-      const cost = definition.manaCost ?? "";
+      const cost = this.#taxed(definition, definition.manaCost ?? "");
       if (!this.manaManager.canPay(playerId, cost)) continue;
-      const targets = isAura ? this.#getCreatureTargets(definition.id) : [null];
+      const targets = isAura ? this.#auraTargets(definition.id, playerId) : [null];
       for (const target of targets) actions.push({
         id: `cast_permanent:${instanceId}${target ? `:${this.#targetKey(target)}` : ""}`, type: "cast_permanent", playerId,
         instanceId, cardId: definition.id, manaCost: cost, ...(target ? { target } : {}),
@@ -457,7 +600,7 @@ export class LegalActionGenerator {
       const instance = this.state.cards[instanceId];
       const definition = instance && this.cardDatabase.getById(instance.cardId);
       const hasTapAbility = (this.activatedAbilityRegistry?.get(instance?.cardId) ?? []).some(ability => ability.cost.tap);
-      if (definition && /^Creature\b/i.test(definition.type ?? "") && !hasTapAbility &&
+      if (definition && /\bCreature\b/i.test(definition.type ?? "") && !hasTapAbility &&
           !instance.tapped && instance.enteredBattlefieldTurn < this.state.turn.number) {
         actions.push({
           id: `tap_creature:${instanceId}`, type: "tap_creature", playerId,

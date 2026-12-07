@@ -1,6 +1,7 @@
 import { ManaManager } from "./ManaManager.js";
 import { UpkeepTriggerRegistry } from "./UpkeepTriggerRegistry.js";
 import { getEffectiveStats } from "./CombatStats.js";
+import { getAlphaAuraDefinition } from "./AlphaAuraRegistry.js";
 
 /** Turn lifecycle automation. Rules marked provisional are configurable and must be historically verified. */
 export class TurnManager {
@@ -28,7 +29,8 @@ export class TurnManager {
       this.state.turn.phaseIndex = nextIndex;
       this.state.turn.phase = this.state.phaseSequence[nextIndex];
     } else {
-      const nextPlayer = this.state.getOpponent(this.state.turn.activePlayerId);
+      const extraTurnPlayerId = this.state.extraTurns?.shift();
+      const nextPlayer = extraTurnPlayerId ? this.state.getPlayer(extraTurnPlayerId) : this.state.getOpponent(this.state.turn.activePlayerId);
       this.state.turn.number += 1;
       this.state.turn.activePlayerId = nextPlayer.id;
       nextPlayer.landsPlayedThisTurn = 0;
@@ -114,6 +116,18 @@ export class TurnManager {
     const playerId = this.state.turn.activePlayerId;
     const player = this.state.getPlayer(playerId);
     if (phase === "untap") {
+      // Power Surge (LEA-167): before untapping, the active player takes 1 damage per untapped land he controls.
+      const surges = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-167").length;
+      if (surges) {
+        const untappedLands = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.controllerId === playerId && !c.tapped &&
+          /\bLand\b/i.test(this.cardDatabase?.getById?.(c.cardId)?.type ?? "")).length;
+        const amount = untappedLands * surges;
+        if (amount > 0) {
+          player.life -= amount;
+          events.push({ type: "power_surge_damage", playerId, amount, remainingLife: player.life });
+          if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(playerId).id; events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId }); }
+        }
+      }
       const stasisActive = Object.values(this.state.cards).some(instance => instance.zone === "battlefield" && this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_all_untap"));
       if (stasisActive) events.push({ type: "untap_phase_skipped_by_stasis", playerId });
       const battlefield = Object.values(this.state.cards).filter(instance => instance.zone === "battlefield");
@@ -126,8 +140,8 @@ export class TurnManager {
         const meekstoneActive = battlefield.some(source =>
           source.zone === "battlefield" && this.upkeepRegistry.hasStaticEffect(source.cardId, "skip_untap_power_greater_than_2"));
         const definition = this.cardDatabase?.getById?.(instance.cardId);
-        const stats = getEffectiveStats(instance, definition);
-        const skipsForPower = meekstoneActive && stats?.power > 2 && /^Creature\b/i.test(definition?.type ?? "");
+        const stats = getEffectiveStats(instance, definition, { state: this.state, cardDatabase: this.cardDatabase });
+        const skipsForPower = meekstoneActive && stats?.power > 2 && /\bCreature\b/i.test(definition?.type ?? "");
         const isLand = /\bLand\b/i.test(definition?.type ?? "");
         const skipsForWinterOrb = winterOrbActive && isLand && landsUntapped >= 1;
         if (!stasisActive && !skipsItsUntap && !skipsForPower && !skipsForWinterOrb) {
@@ -142,6 +156,16 @@ export class TurnManager {
       }
     }
     if (phase === "upkeep") {
+      // Auras that damage the enchanted permanent's controller each upkeep (Cursed Land, Wanderlust, Warp Artifact).
+      for (const aura of Object.values(this.state.cards)) {
+        if (aura.zone !== "battlefield" || !aura.attachedToInstanceId) continue;
+        const damage = getAlphaAuraDefinition(aura.cardId)?.upkeepDamage;
+        const host = this.state.cards[aura.attachedToInstanceId];
+        if (!damage || !host || host.controllerId !== playerId || this.state.status !== "in_progress") continue;
+        player.life -= damage;
+        events.push({ type: "aura_upkeep_damage", auraInstanceId: aura.instanceId, cardId: aura.cardId, playerId, amount: damage, remainingLife: player.life });
+        if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(playerId).id; events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId }); }
+      }
       const battlefield = Object.values(this.state.cards).filter(instance => instance.zone === "battlefield");
       for (const instance of battlefield) {
         const trigger = this.upkeepRegistry.get(instance.cardId);
@@ -217,6 +241,19 @@ export class TurnManager {
         if (instance.zone === "battlefield" && instance.markedDamage > 0) {
           instance.markedDamage = 0;
           events.push({ type: "marked_damage_cleared", instanceId: instance.instanceId });
+        }
+        if (instance.zone === "battlefield" && instance.destroyAtEndOfTurn === this.state.turn.number) {
+          instance.destroyAtEndOfTurn = null;
+          this.zoneManager.move(instance.instanceId, "graveyard");
+          events.push({ type: "creature_destroyed_end_of_turn", instanceId: instance.instanceId, cardId: instance.cardId });
+          continue;
+        }
+        // "Until end of turn" modifiers (pumps, granted keywords) wear off in cleanup.
+        if (instance.zone === "battlefield" && Array.isArray(instance.modifiers) &&
+            instance.modifiers.some(modifier => modifier.duration === "until_end_of_turn")) {
+          const before = instance.modifiers.length;
+          instance.modifiers = instance.modifiers.filter(modifier => modifier.duration !== "until_end_of_turn");
+          events.push({ type: "temporary_modifiers_expired", instanceId: instance.instanceId, count: before - instance.modifiers.length });
         }
         if (instance.zone === "battlefield" && Array.isArray(instance.regenerationShieldExpirations)) {
           const before = instance.regenerationShieldExpirations.length;

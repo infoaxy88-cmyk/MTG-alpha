@@ -1,5 +1,6 @@
 import { getEffectiveStats, hasProtectionFrom } from "./CombatStats.js";
 import { regenerateOrDestroyCreature } from "./Regeneration.js";
+import { registerAlphaCatalogResolvers } from "./AlphaSpellCatalog.js";
 
 /** Explicit Alpha instant effects; printed card text is never parsed. */
 export function registerAlphaInstantResolvers(registry) {
@@ -30,7 +31,7 @@ export function registerAlphaInstantResolvers(registry) {
         if (!creature || creature.zone !== "battlefield" || hasProtectionFrom(creatureDefinition, card)) {
           return { events: [{ type: "spell_fizzled", cardId: card.id, reason: "illegal_target" }] };
         }
-        const toughness = getEffectiveStats(creature, creatureDefinition)?.toughness;
+        const toughness = getEffectiveStats(creature, creatureDefinition, context)?.toughness;
         if (!Number.isFinite(toughness)) return { events: [{ type: "spell_fizzled", cardId: card.id, reason: "missing_target_stats" }] };
         creature.markedDamage += 3;
         const events = [{ type: "lightning_bolt_damage_to_creature", casterId, targetInstanceId: creature.instanceId, amount: 3, markedDamage: creature.markedDamage }];
@@ -83,7 +84,7 @@ export function registerAlphaInstantResolvers(registry) {
       const target = targets?.[0];
       const creature = target?.kind === "creature" ? state.cards[target.instanceId] : null;
       const creatureDefinition = creature && cardDatabase?.getById(creature.cardId);
-      if (!creature || creature.zone !== "battlefield" || !/^Creature\b/i.test(creatureDefinition?.type ?? "") || hasProtectionFrom(creatureDefinition, card)) {
+      if (!creature || creature.zone !== "battlefield" || !/\bCreature\b/i.test(creatureDefinition?.type ?? "") || hasProtectionFrom(creatureDefinition, card)) {
         return { events: [{ type: "spell_fizzled", cardId: card.id, reason: "illegal_target" }] };
       }
       creature.regenerationShieldExpirations ??= [];
@@ -93,5 +94,5 @@ export function registerAlphaInstantResolvers(registry) {
         targetInstanceId: creature.instanceId, shields: creature.regenerationShields, expiresAtEndOfTurn: state.turn.number }] };
     });
   }
-  return registry;
+  return registerAlphaCatalogResolvers(registry);
 }

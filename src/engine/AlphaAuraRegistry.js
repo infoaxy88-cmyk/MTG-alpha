@@ -2,6 +2,43 @@
  * Explicit Alpha Aura implementations. Imported card text is never parsed.
  * Values below are transcribed from the catalogue's originalText field.
  */
+const ward = (id, name, color, colorName) => [id, Object.freeze({
+  cardId: id, name, enchant: "creature", staticModifier: Object.freeze({ protectionFrom: Object.freeze([color]) }),
+  sourceText: `Target creature gains protection from ${colorName}.`
+})];
+const keyword = (id, name, modifier, sourceText, enchant = "creature") => [id, Object.freeze({
+  cardId: id, name, enchant, staticModifier: Object.freeze(modifier), sourceText
+})];
+
+const KEYWORD_AURAS = Object.fromEntries([
+  ward("LEA-005", "Black Ward", "B", "black"), ward("LEA-008", "Blue Ward", "U", "blue"),
+  ward("LEA-020", "Green Ward", "G", "green"), ward("LEA-033", "Red Ward", "R", "red"),
+  ward("LEA-044", "White Ward", "W", "white"),
+  keyword("LEA-027", "Lance", { grantAbilities: ["First strike"] }, "Target creature gains first strike."),
+  keyword("LEA-058", "Flight", { grantAbilities: ["Flying"] }, "Target creature is now a flying creature."),
+  keyword("LEA-059", "Invisibility", { blockRestriction: "walls_only" }, "Target creature can be blocked only by walls."),
+  keyword("LEA-108", "Fear", { blockRestriction: "artifact_or_black" }, "Target creature cannot be blocked by any creatures other than artifact creatures and black creatures."),
+  keyword("LEA-138", "Burrowing", { grantAbilities: ["Mountainwalk"] }, "Target creature gains mountainwalk."),
+  keyword("LEA-134", "Weakness", { power: -2, toughness: -1 }, "Target creature loses -2/-1; if this drops the creature's toughness below 1, it is dead."),
+  keyword("LEA-228", "Web", { toughness: 2, grantAbilities: ["Reach"] }, "Target creature gains +0/+2 and can now block flying creatures, though it does not gain the power to fly."),
+  keyword("LEA-229", "Wild Growth", {}, "When tapped, target land provides 1 green mana in addition to the mana it normally provides.", "land"),
+  keyword("LEA-075", "Psychic Venom", {}, "Whenever target land is tapped, Psychic Venom does 2 damage to target land's controller.", "land"),
+  ["LEA-097", Object.freeze({ cardId: "LEA-097", name: "Cursed Land", enchant: "land", staticModifier: null, upkeepDamage: 1,
+    sourceText: "Cursed Land does 1 damage to target land's controller during each upkeep." })],
+  ["LEA-226", Object.freeze({ cardId: "LEA-226", name: "Wanderlust", enchant: "creature", staticModifier: null, upkeepDamage: 1,
+    sourceText: "Wanderlust does 1 damage to target creature's controller during upkeep." })],
+  ["LEA-133", Object.freeze({ cardId: "LEA-133", name: "Warp Artifact", enchant: "artifact", staticModifier: null, upkeepDamage: 1,
+    sourceText: "Warp Artifact does 1 damage to target artifact's controller at start of each turn." })],
+  keyword("LEA-001", "Animate Wall", { removeAbilities: ["Defender"] }, "Target wall can now attack.", "wall"),
+  keyword("LEA-184", "Aspect of Wolf", {}, "Target creature's power and toughness are increased by half the number of forests you have in play, rounding down for power and up for toughness.", "creature"),
+  keyword("LEA-007", "Blessing", {}, "{W} Target creature gets +1/+1 until end of turn."),
+  keyword("LEA-150", "Firebreathing", {}, "{R} +1/+0 until end of turn."),
+  keyword("LEA-023", "Holy Armor", { toughness: 2 }, "Target creature gains +0/+2. (The {W} +0/+1 until end of turn ability is not implemented.)"),
+  [ "LEA-145", Object.freeze({ cardId: "LEA-145", name: "Earthbind", enchant: "flying_creature", attachDamage: 2,
+    staticModifier: Object.freeze({ removeAbilities: Object.freeze(["Flying"]) }),
+    sourceText: "Earthbind does 2 damage to target flying creature, which also loses flying ability." })]
+]);
+
 const ALPHA_AURAS = Object.freeze({
   "LEA-024": Object.freeze({
     cardId: "LEA-024", name: "Holy Strength", enchant: "creature",
@@ -17,7 +54,8 @@ const ALPHA_AURAS = Object.freeze({
     cardId: "LEA-213", name: "Regeneration", enchant: "creature",
     staticModifier: null,
     sourceText: "{G} Target creature regenerates."
-  })
+  }),
+  ...KEYWORD_AURAS
 });
 
 export function getAlphaAuraDefinition(cardId) {

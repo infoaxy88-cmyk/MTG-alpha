@@ -88,7 +88,7 @@ export class ZoneManager {
     } else {
       instance.enteredBattlefieldTurn = this.state.turn.number;
       const definition = this.cardDatabase.getById(instance.cardId);
-      instance.summoningSick = /^Creature\b/i.test(definition?.type ?? "");
+      instance.summoningSick = /\bCreature\b/i.test(definition?.type ?? "");
     }
 
     this.state.addLog({
