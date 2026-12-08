@@ -195,6 +195,9 @@ export class LegalActionGenerator {
       const source = this.state.cards[sourceInstanceId];
       return source?.zone === "battlefield" ? [{ kind: "creature", instanceId: sourceInstanceId, label: this.cardDatabase.getById(source.cardId)?.name }] : [];
     }
+    if (ability.targeting === "non_wall_creature") {
+      return this.#getCreatureTargets(sourceCardId).filter(t => !/\bWall\b/i.test(this.#effective(this.state.cards[t.instanceId])?.type ?? ""));
+    }
     if (ability.targeting === "own_creature") {
       const me = this.state.cards[sourceInstanceId]?.controllerId;
       return this.#getCreatureTargets(sourceCardId).filter(t => {
@@ -460,7 +463,13 @@ export class LegalActionGenerator {
             instanceId, label: `Attacca con ${definition.name}` });
         }
       }
-      actions.push({ id: "finish_attackers", type: "finish_attackers", playerId, label: "Conferma attaccanti" });
+      const sirens = this.state.sirenCall?.playerId === playerId && this.state.sirenCall.turn === this.state.turn.number;
+      const forcedPending = actions.some(a => {
+        if (a.type !== "declare_attacker") return false;
+        const inst = this.state.cards[a.instanceId];
+        return (sirens && !/\bWall\b/i.test(this.#effective(inst)?.type ?? "")) || (inst.modifiers ?? []).some(m => m.mustAttack);
+      });
+      if (!forcedPending) actions.push({ id: "finish_attackers", type: "finish_attackers", playerId, label: "Conferma attaccanti" });
       return actions;
     }
     if (phase === "declare_blockers") {

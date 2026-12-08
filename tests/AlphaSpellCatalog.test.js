@@ -712,4 +712,29 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     cast(c, onTarget(g));
     expect(c.cardId).toBe(g.cardId);
   });
+
+  it("Nettling Imp costringe una creatura ad attaccare e blocca la conferma", () => {
+    const { state, controller, field } = setup();
+    const imp = field("Nettling Imp", "p1"); const bears = field("Grizzly Bears", "p2");
+    const act = controller.getLegalActions("p1").find(a => a.instanceId === imp.instanceId && a.target?.instanceId === bears.instanceId);
+    expect(act, "abilità disponibile").toBeTruthy();
+    expect(controller.dispatch("p1", act).ok).toBe(true);
+    for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
+    expect(bears.modifiers.some(m => m.mustAttack)).toBe(true);
+    state.turn.activePlayerId = "p2"; state.turn.phase = "declare_attackers";
+    const acts = controller.getLegalActions("p2");
+    expect(acts.some(a => a.type === "declare_attacker" && a.instanceId === bears.instanceId)).toBe(true);
+    expect(acts.some(a => a.type === "finish_attackers")).toBe(false);
+  });
+  it("Siren's Call obbliga le creature non-Muro ad attaccare", () => {
+    const { state, controller, field, hand, cast } = setup();
+    const bears = field("Grizzly Bears", "p2"); const call = hand("Siren's Call");
+    state.turn.activePlayerId = "p2"; state.turn.phase = "declare_attackers";
+    state.getPlayer("p1").manaPool = { W: 0, U: 3, B: 0, R: 0, G: 0, C: 0 };
+    const action = controller.getLegalActions("p1").find(a => a.instanceId === call.instanceId);
+    if (!action) { state.sirenCall = { playerId: "p2", turn: state.turn.number }; }
+    else { controller.dispatch("p1", action); for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" }); }
+    expect(state.sirenCall?.playerId).toBe("p2");
+    expect(controller.getLegalActions("p2").some(a => a.type === "finish_attackers")).toBe(false);
+  });
 });

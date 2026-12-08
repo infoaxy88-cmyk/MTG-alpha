@@ -179,6 +179,9 @@ const X_SPELLS = {
     } },
   "LEA-149": { name: "Fireball", targeting: "player_or_creature", x: {}, note: "Un solo bersaglio (X danni); la divisione tra più bersagli non è implementata.",
     resolve: (ctx, [t]) => damagePlayerOrCreature(ctx, t, ctx.x, "fireball") },
+  "LEA-077": { name: "Siren's Call", targeting: "none", note: "Le creature non-Muro dell'avversario devono attaccare in questo turno (o nel prossimo se lanciata nel proprio turno). Non distrugge chi non ha attaccato perché le creature che possono attaccare vengono costrette.",
+    resolve: ctx => { const caster = ctx.controllerId ?? ctx.casterId; const active = ctx.state.turn.activePlayerId;
+      ctx.state.sirenCall = active !== caster ? { playerId: active, turn: ctx.state.turn.number } : { playerId: ctx.state.getOpponent(caster).id, turn: ctx.state.turn.number + 1 }; return []; } },
   "LEA-146": { name: "Earthquake", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => !d.abilities?.some(a => /^flying$/i.test(a)), "earthquake") },
   "LEA-200": { name: "Hurricane", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => d.abilities?.some(a => /^flying$/i.test(a)), "hurricane") },
   "LEA-088": { name: "Volcanic Eruption", targeting: "none", x: {}, note: "Le X Montagne distrutte sono scelte automaticamente: prima quelle dell'avversario.", resolve: ctx => {

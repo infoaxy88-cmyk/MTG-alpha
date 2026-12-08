@@ -362,6 +362,10 @@ export class GameController {
       const me = this.state.cards[sourceInstanceId];
       return Boolean(me && me.zone === "battlefield" && target.kind === "creature" && target.instanceId === sourceInstanceId);
     }
+    if (ability.targeting === "non_wall_creature") {
+      const c = target.kind === "creature" && this.state.cards[target.instanceId];
+      return Boolean(c && c.zone === "battlefield" && /\bCreature\b/i.test(this.#effective(c)?.type ?? "") && !/\bWall\b/i.test(this.#effective(c)?.type ?? ""));
+    }
     if (ability.targeting === "own_creature") {
       const me = this.state.cards[sourceInstanceId]; const c = target.kind === "creature" && this.state.cards[target.instanceId];
       return Boolean(me && c && c.zone === "battlefield" && c.controllerId === me.controllerId && /\bCreature\b/i.test(this.cardDatabase.getById(c.cardId)?.type ?? ""));
@@ -549,6 +553,7 @@ export class GameController {
       const attackerDefinition = this.#effective(instance);
       if (!hasAbility(attackerDefinition, "Vigilance")) instance.tapped = true;
       this.state.combat.attackers.push(action.instanceId);
+      instance.attackedTurn = this.state.turn.number;
       const event = { type: "attacker_declared", playerId, instanceId: action.instanceId };
       this.state.addLog(event);
       return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };

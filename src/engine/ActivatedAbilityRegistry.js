@@ -152,6 +152,8 @@ export function createAlphaManaAbilityRegistry() {
     targeting: "own_creature", label: "Dwarven Warriors: non bloccabile (forza <= 2)" });
   registry.register("LEA-176", "flying_gift", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] }, destroyAtEndOfTurn: true },
     targeting: "own_creature", label: "Stone Giant: volare (la creatura muore a fine turno)" });
+  registry.register("LEA-117", "force_attack", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { mustAttack: true } },
+    targeting: "non_wall_creature", label: "Nettling Imp: la creatura deve attaccare (altrimenti muore a fine turno)" });
   registry.register("LEA-153", "fly_self", { cost: { mana: "{R}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] } },
     targeting: "self", label: "Goblin Balloon Brigade: volare" });
   registry.register("LEA-120", "pulse", { cost: { mana: "{B}" }, effect: { type: "pestilence_pulse" }, targeting: null, label: "Pestilence: 1 danno a ogni creatura e giocatore" });

@@ -286,6 +286,11 @@ export class TurnManager {
           events.push({ type: "pestilence_discarded", instanceId: instance.instanceId });
           continue;
         }
+        if (instance.zone === "battlefield" && (instance.modifiers ?? []).some(m => m.mustAttack) && instance.attackedTurn !== this.state.turn.number) {
+          this.zoneManager.move(instance.instanceId, "graveyard"); // Nettling Imp: did not attack
+          events.push({ type: "creature_destroyed_end_of_turn", instanceId: instance.instanceId, cardId: instance.cardId });
+          continue;
+        }
         if (instance.zone === "battlefield" && instance.destroyAtEndOfTurn === this.state.turn.number) {
           instance.destroyAtEndOfTurn = null;
           this.zoneManager.move(instance.instanceId, "graveyard");
