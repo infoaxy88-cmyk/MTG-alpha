@@ -2,6 +2,12 @@
  * Read-only facade over the static LEA catalogue.
  * Imported card text is data, not executable rules.
  */
+/** Tokens are not part of the catalogue (never listed in the collection); they only exist as in-game instances. */
+const TOKEN_DEFINITIONS = Object.freeze({
+  "TOKEN-WASP": Object.freeze({ id: "TOKEN-WASP", name: "Giant Wasp", color: [], manaCost: "", manaValue: 0, type: "Artifact Creature \u2014 Insect",
+    subtype: ["Insect"], power: "1", toughness: "1", abilities: ["Flying"], originalText: "Flying (token created by The Hive)", normalizedText: "Flying", effects: [] })
+});
+
 export class CardDatabase {
   constructor(database) {
     if (!database || !Array.isArray(database.cards)) {
@@ -36,7 +42,7 @@ export class CardDatabase {
   }
 
   getById(id) {
-    return this.byId.get(id) ?? null;
+    return this.byId.get(id) ?? TOKEN_DEFINITIONS[id] ?? null;
   }
 
   getByCollectorNumber(number) {
