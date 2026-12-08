@@ -219,6 +219,12 @@ const X_SPELLS = {
       ante[ante.indexOf(anteId)] = topId; ctx.state.cards[topId].zone = "ante";
       caster.zones.library[0] = anteId; ctx.state.cards[anteId].zone = "library"; ctx.state.cards[anteId].ownerId = ctx.casterId;
       return [{ type: "ante_swapped", casterId: ctx.casterId, anteInstanceId: anteId, libraryInstanceId: topId }]; } },
+  "LEA-063": { name: "Magical Hack", targeting: "creature_walk_change", note: "Limitata alle abilità di camminaterra (es. Islandwalk -> Swampwalk): il cambio di testo di altre parole non è implementato.",
+    resolve: (ctx, [t]) => { const c = ctx.state.cards[t?.instanceId]; if (!c || c.zone !== "battlefield") return fizzle(ctx.card);
+      (c.modifiers ??= []).push({ replaceWalk: { from: t.from, to: t.to }, duration: "permanent" }); return [{ type: "text_changed", instanceId: c.instanceId, from: t.from, to: t.to }]; } },
+  "LEA-078": { name: "Sleight of Mind", targeting: "creature_protection_change", note: "Limitata alla protezione da un colore (stampata o data da un'Aura): il cambio di altre parole-colore non è implementato.",
+    resolve: (ctx, [t]) => { const c = ctx.state.cards[t?.instanceId]; if (!c || c.zone !== "battlefield") return fizzle(ctx.card);
+      (c.modifiers ??= []).push({ replaceColor: { from: t.from, to: t.to }, duration: "permanent" }); return [{ type: "text_changed", instanceId: c.instanceId, from: t.from, to: t.to }]; } },
   "LEA-146": { name: "Earthquake", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => !d.abilities?.some(a => /^flying$/i.test(a)), "earthquake") },
   "LEA-200": { name: "Hurricane", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => d.abilities?.some(a => /^flying$/i.test(a)), "hurricane") },
   "LEA-088": { name: "Volcanic Eruption", targeting: "none", x: {}, note: "Le X Montagne distrutte sono scelte automaticamente: prima quelle dell'avversario.", resolve: ctx => {
@@ -513,7 +519,7 @@ export const ALPHA_SPELLS = Object.freeze({
 });
 
 export const TARGETING = Object.freeze(["none", "creature", "own_creature", "player_or_creature", "land", "artifact",
-  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "any_permanent", "own_graveyard_creature", "own_graveyard_card", "blocking_creature", "player_mode", "instant_or_sorcery_spell"]);
+  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "any_permanent", "own_graveyard_creature", "own_graveyard_card", "blocking_creature", "player_mode", "instant_or_sorcery_spell", "creature_walk_change", "creature_protection_change"]);
 
 export function getCatalogSpell(cardId) { return ALPHA_SPELLS[cardId] ?? null; }
 

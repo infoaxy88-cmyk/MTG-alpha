@@ -130,9 +130,10 @@ export function getEffectiveDefinition(instance, definition, ctx = null) {
   if (!definition) return definition;
   definition = contextualDefinition(instance, definition, ctx);
   const modifiers = instance?.modifiers ?? [];
-  if (!modifiers.some(m => m.grantAbilities || m.removeAbilities || m.protectionFrom || m.blockRestriction || m.animate || m.setColor || m.setLandType)) return definition;
+  if (!modifiers.some(m => m.grantAbilities || m.removeAbilities || m.protectionFrom || m.blockRestriction || m.animate || m.setColor || m.setLandType || m.replaceWalk || m.replaceColor)) return definition;
   let abilities = [...(definition.abilities ?? [])];
   const extraProtection = [];
+  const colorReplacements = [];
   const blockRestrictions = [];
   for (const modifier of modifiers) {
     for (const ability of modifier.grantAbilities ?? []) {
@@ -142,6 +143,8 @@ export function getEffectiveDefinition(instance, definition, ctx = null) {
       abilities = abilities.filter(existing => lower(existing) !== lower(ability));
     }
     extraProtection.push(...(modifier.protectionFrom ?? []));
+    if (modifier.replaceWalk) abilities = abilities.map(a => lower(a) === `${lower(modifier.replaceWalk.from)}walk` ? `${modifier.replaceWalk.to}walk` : a); // Magical Hack
+    if (modifier.replaceColor) colorReplacements.push(modifier.replaceColor); // Sleight of Mind
     if (modifier.blockRestriction) blockRestrictions.push(modifier.blockRestriction);
   }
   const animated = modifiers.some(m => m.animate)
@@ -153,7 +156,7 @@ export function getEffectiveDefinition(instance, definition, ctx = null) {
   const recolor = [...modifiers].reverse().find(m => m.setColor);
   const landOverride = [...modifiers].reverse().find(m => m.setLandType)?.setLandType;
   return { ...definition, ...animated, ...(recolor ? { color: [...recolor.setColor] } : {}),
-    ...(landOverride && /\bLand\b/i.test(definition.type ?? "") ? { landTypeOverride: landOverride, type: `Basic Land \u2014 ${landOverride}` } : {}), abilities, extraProtection, blockRestrictions };
+    ...(landOverride && /\bLand\b/i.test(definition.type ?? "") ? { landTypeOverride: landOverride, type: `Basic Land \u2014 ${landOverride}` } : {}), abilities, extraProtection, colorReplacements, blockRestrictions };
 }
 
 // The imported LEA ability field only says "Protection" and omits its quality.
@@ -164,7 +167,8 @@ const ALPHA_PROTECTION = Object.freeze({
 });
 
 export function getProtectionColors(definition) {
-  return [...(ALPHA_PROTECTION[definition?.id] ?? []), ...(definition?.extraProtection ?? [])];
+  const colors = [...(ALPHA_PROTECTION[definition?.id] ?? []), ...(definition?.extraProtection ?? [])];
+  return colors.map(color => (definition?.colorReplacements ?? []).reduce((c, r) => (c === r.from ? r.to : c), color));
 }
 
 export function hasProtectionFrom(definition, sourceDefinition) {

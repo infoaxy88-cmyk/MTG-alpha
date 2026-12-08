@@ -1,6 +1,6 @@
 import { getAlphaAuraDefinition, isSupportedAlphaAura } from "./AlphaAuraRegistry.js";
 import { getCatalogSpell } from "./AlphaSpellCatalog.js";
-import { canBlockCreature, getEffectiveDefinition, getEffectiveStats, getLandTypes, hasAbility, hasProtectionFrom, isCreature, isWall } from "./CombatStats.js";
+import { canBlockCreature, getEffectiveDefinition, getEffectiveStats, getLandTypes, getLandwalkTypes, getProtectionColors, hasAbility, hasProtectionFrom, isCreature, isWall } from "./CombatStats.js";
 
 function getManaAbilityColors(ability) {
   if (Array.isArray(ability.effect.colors)) return ability.effect.colors;
@@ -360,6 +360,14 @@ export class LegalActionGenerator {
     }
     if (spec === "instant_or_sorcery_spell") return (this.state.priority?.stack ?? []).filter(item => ["instant_spell", "sorcery_spell"].includes(item.kind))
       .map(item => ({ kind: "spell", stackItemId: item.id, label: `magia ${this.cardDatabase.getById(item.payload.cardId)?.name ?? item.payload.cardId}` }));
+    if (spec === "creature_walk_change") {
+      return this.#getCreatureTargets(cardId).flatMap(t => getLandwalkTypes(this.#effective(this.state.cards[t.instanceId])).flatMap(from =>
+        ["Plains", "Island", "Swamp", "Mountain", "Forest"].filter(to => to !== from).map(to => ({ ...t, from, to, label: `${t.label}: ${from}walk → ${to}walk` }))));
+    }
+    if (spec === "creature_protection_change") {
+      return this.#getCreatureTargets(cardId).flatMap(t => [...new Set(getProtectionColors(this.#effective(this.state.cards[t.instanceId])))].flatMap(from =>
+        ["W", "U", "B", "R", "G"].filter(to => to !== from).map(to => ({ ...t, from, to, label: `${t.label}: protezione ${from} → ${to}` }))));
+    }
     if (spec === "blocking_creature") {
       const blocking = new Set(Object.values(this.state.combat.blockers).flatMap(v => Array.isArray(v) ? v : v ? [v] : []));
       return [...blocking].filter(id => this.state.cards[id]?.zone === "battlefield")
@@ -517,6 +525,15 @@ export class LegalActionGenerator {
     }
     if (phase === "declare_blockers") {
       const opponent = player; // playerId is the defending player in this phase
+      const riverOwner = Object.values(this.state.cards).some(c => c.zone === "battlefield" && c.cardId === "LEA-168" && c.controllerId === this.state.turn.activePlayerId);
+      const riverSides = new Map(); // Raging River: balanced automatic division (defenders alternate), each attacker takes the emptier side
+      if (riverOwner) {
+        const defenders = this.#controlled(opponent.id).filter(id => !hasAbility(this.#effective(this.state.cards[id]), "Flying")).sort();
+        const count = { left: 0, right: 0 };
+        defenders.forEach((id, i) => { const side = i % 2 === 0 ? "left" : "right"; riverSides.set(id, side); count[side]++; });
+        for (const attackerId of this.state.combat.attackers) riverSides.set(attackerId, count.left <= count.right ? "left" : "right");
+      }
+      const riverOk = (attackerId, blockerId) => !riverOwner || hasAbility(this.#effective(this.state.cards[blockerId]), "Flying") || riverSides.get(blockerId) === riverSides.get(attackerId);
       const blockCounts = {};
       for (const value of Object.values(this.state.combat.blockers)) for (const id of (Array.isArray(value) ? value : value ? [value] : [])) blockCounts[id] = (blockCounts[id] ?? 0) + 1;
       const usedBlockers = new Set(Object.keys(blockCounts).filter(id => blockCounts[id] >= ((this.state.cards[id]?.modifiers ?? []).some(m => m.blocksAll) ? Infinity : this.state.cards[id]?.cardId === "LEA-179" ? 2 : 1))); // Two-Headed Giant blocks two
@@ -527,7 +544,7 @@ export class LegalActionGenerator {
           const attacker = this.state.cards[attackerId];
           const attackerDefinition = this.#effective(attacker);
           if (definition && canBlockCreature(definition, attackerDefinition, { defenderLandTypes: this.#landTypesOf(playerId),
-            attackerPower: getEffectiveStats(attacker, attackerDefinition, { state: this.state, cardDatabase: this.cardDatabase })?.power }) && !blocker.tapped && !usedBlockers.has(blockerId) && !(this.state.combat.blockers[attackerId] ?? []).includes?.(blockerId)) {
+            attackerPower: getEffectiveStats(attacker, attackerDefinition, { state: this.state, cardDatabase: this.cardDatabase })?.power }) && !blocker.tapped && !usedBlockers.has(blockerId) && riverOk(attackerId, blockerId) && !(this.state.combat.blockers[attackerId] ?? []).includes?.(blockerId)) {
             actions.push({ id: `block:${attackerId}:${blockerId}`, type: "declare_blocker", playerId,
               attackerInstanceId: attackerId, blockerInstanceId: blockerId,
               label: `Blocca ${attackerId} con ${definition.name}` });
