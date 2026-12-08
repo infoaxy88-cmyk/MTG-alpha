@@ -811,4 +811,34 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     expect(controller.dispatch("p1", act).ok).toBe(true);
     expect(state.sanctuary.playerId).toBe("p1");
   });
+
+  it("Natural Selection inverte le prime tre carte", () => {
+    const { state, zones, hand, cast } = setup();
+    for (let i = 0; i < 4; i++) zones.createInstance(id("Forest"), "p2", "library");
+    const before = [...state.getPlayer("p2").zones.library];
+    cast(hand("Natural Selection"), a => a.target?.playerId === "p2" && a.target?.mode === "reverse");
+    const after = state.getPlayer("p2").zones.library;
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3).reverse());
+    expect(state.revealedLibrary.cards.length).toBe(3);
+  });
+  it("Personal Incarnation: alla morte perdi metà della vita (arrotondata per eccesso)", () => {
+    const { state, zones, field } = setup();
+    const inc = field("Personal Incarnation", "p1"); state.getPlayer("p1").life = 11;
+    zones.move(inc.instanceId, "graveyard");
+    expect(state.getPlayer("p1").life).toBe(5);
+  });
+  it("Blaze of Glory: la creatura deve bloccare tutti gli attaccanti e la conferma resta bloccata", () => {
+    const { state, controller, field, hand } = setup();
+    const a1 = field("Grizzly Bears", "p1"); const a2 = field("Hill Giant", "p1"); const wall = field("Wall of Stone", "p2");
+    state.combat.attackers.push(a1.instanceId, a2.instanceId);
+    wall.modifiers = [{ blocksAll: true, duration: "until_end_of_turn" }];
+    state.turn.phase = "declare_blockers"; state.turn.activePlayerId = "p1";
+    let acts = controller.getLegalActions("p2");
+    expect(acts.filter(a => a.type === "declare_blocker").length).toBe(2);
+    expect(acts.some(a => a.type === "finish_blockers")).toBe(false);
+    controller.dispatch("p2", acts.find(a => a.type === "declare_blocker" && a.attackerInstanceId === a1.instanceId));
+    acts = controller.getLegalActions("p2");
+    controller.dispatch("p2", acts.find(a => a.type === "declare_blocker" && a.attackerInstanceId === a2.instanceId));
+    expect(controller.getLegalActions("p2").some(a => a.type === "finish_blockers")).toBe(true);
+  });
 });

@@ -182,6 +182,24 @@ const X_SPELLS = {
   "LEA-077": { name: "Siren's Call", targeting: "none", note: "Le creature non-Muro dell'avversario devono attaccare in questo turno (o nel prossimo se lanciata nel proprio turno). Non distrugge chi non ha attaccato perché le creature che possono attaccare vengono costrette.",
     resolve: ctx => { const caster = ctx.controllerId ?? ctx.casterId; const active = ctx.state.turn.activePlayerId;
       ctx.state.sirenCall = active !== caster ? { playerId: active, turn: ctx.state.turn.number } : { playerId: ctx.state.getOpponent(caster).id, turn: ctx.state.turn.number + 1 }; return []; } },
+  "LEA-006": { name: "Blaze of Glory", targeting: "own_creature", note: "La creatura difensore può e deve bloccare tutti gli attaccanti che può bloccare; il danno viene diviso in parti uguali.",
+    resolve: (ctx, [target]) => { const c = ctx.state.cards[target?.instanceId]; if (!c || c.zone !== "battlefield") return fizzle(ctx.card);
+      (c.modifiers ??= []).push({ blocksAll: true, duration: "until_end_of_turn" }); return [{ type: "blaze_of_glory", instanceId: c.instanceId }]; } },
+  "LEA-147": { name: "False Orders", targeting: "blocking_creature", note: "Semplificata: la creatura bloccante scelta viene tolta dal combattimento (l'attaccante resta non bloccato).",
+    resolve: (ctx, [target]) => { let removed = false;
+      for (const [attackerId, value] of Object.entries(ctx.state.combat.blockers)) {
+        const list = Array.isArray(value) ? value : value ? [value] : [];
+        if (list.includes(target?.instanceId)) { ctx.state.combat.blockers[attackerId] = list.filter(id => id !== target.instanceId); removed = true; }
+      }
+      return removed ? [{ type: "false_orders", instanceId: target.instanceId }] : fizzle(ctx.card); } },
+  "LEA-212": { name: "Natural Selection", targeting: "player_mode", note: "Guardi le prime tre carte (registro). Scegli: rimescola, inverti l'ordine delle tre, oppure lascia invariato.",
+    resolve: (ctx, [target]) => { const player = ctx.state.getPlayer(target?.playerId); if (!player) return fizzle(ctx.card);
+      const top = player.zones.library.slice(0, 3);
+      const names = top.map(id => ctx.cardDatabase.getById(ctx.state.cards[id].cardId)?.name);
+      if (target.mode === "shuffle") shuffleLibrary(ctx, player.id);
+      else if (target.mode === "reverse") player.zones.library.splice(0, top.length, ...top.reverse());
+      ctx.state.revealedLibrary = { viewerId: ctx.casterId, playerId: player.id, cards: names };
+      return [{ type: "natural_selection", casterId: ctx.casterId, playerId: player.id, cards: names, mode: target.mode }]; } },
   "LEA-146": { name: "Earthquake", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => !d.abilities?.some(a => /^flying$/i.test(a)), "earthquake") },
   "LEA-200": { name: "Hurricane", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => d.abilities?.some(a => /^flying$/i.test(a)), "hurricane") },
   "LEA-088": { name: "Volcanic Eruption", targeting: "none", x: {}, note: "Le X Montagne distrutte sono scelte automaticamente: prima quelle dell'avversario.", resolve: ctx => {
@@ -476,7 +494,7 @@ export const ALPHA_SPELLS = Object.freeze({
 });
 
 export const TARGETING = Object.freeze(["none", "creature", "own_creature", "player_or_creature", "land", "artifact",
-  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "any_permanent", "own_graveyard_creature", "own_graveyard_card"]);
+  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "any_permanent", "own_graveyard_creature", "own_graveyard_card", "blocking_creature", "player_mode"]);
 
 export function getCatalogSpell(cardId) { return ALPHA_SPELLS[cardId] ?? null; }
 

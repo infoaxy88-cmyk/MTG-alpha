@@ -357,6 +357,13 @@ export class LegalActionGenerator {
         if (seen.has(cardId2)) return false; seen.add(cardId2); return true;
       }).map(id => ({ kind: "library_card", instanceId: id, label: this.cardDatabase.getById(this.state.cards[id].cardId)?.name }));
     }
+    if (spec === "blocking_creature") {
+      const blocking = new Set(Object.values(this.state.combat.blockers).flatMap(v => Array.isArray(v) ? v : v ? [v] : []));
+      return [...blocking].filter(id => this.state.cards[id]?.zone === "battlefield")
+        .map(id => ({ kind: "creature", instanceId: id, label: this.#effective(this.state.cards[id])?.name }));
+    }
+    if (spec === "player_mode") return this.state.players.flatMap(p => [["shuffle", "rimescola"], ["reverse", "inverti le prime tre"], ["keep", "lascia invariato"]]
+      .map(([mode, text]) => ({ kind: "player", playerId: p.id, mode, label: `${p.name}: ${text}` })));
     if (spec === "player") return this.state.players.map(p => ({ kind: "player", playerId: p.id, label: p.name }));
     if (spec === "opponent") { const o = this.state.getOpponent(playerId); return [{ kind: "none", label: o.name }]; }
     if (spec === "spell") return (this.state.priority?.stack ?? [])
@@ -509,7 +516,7 @@ export class LegalActionGenerator {
       const opponent = player; // playerId is the defending player in this phase
       const blockCounts = {};
       for (const value of Object.values(this.state.combat.blockers)) for (const id of (Array.isArray(value) ? value : value ? [value] : [])) blockCounts[id] = (blockCounts[id] ?? 0) + 1;
-      const usedBlockers = new Set(Object.keys(blockCounts).filter(id => blockCounts[id] >= (this.state.cards[id]?.cardId === "LEA-179" ? 2 : 1))); // Two-Headed Giant blocks two
+      const usedBlockers = new Set(Object.keys(blockCounts).filter(id => blockCounts[id] >= ((this.state.cards[id]?.modifiers ?? []).some(m => m.blocksAll) ? Infinity : this.state.cards[id]?.cardId === "LEA-179" ? 2 : 1))); // Two-Headed Giant blocks two
       for (const attackerId of this.state.combat.attackers) {
         for (const blockerId of this.#controlled(opponent.id)) {
           const blocker = this.state.cards[blockerId];
@@ -542,8 +549,9 @@ export class LegalActionGenerator {
       }
       // Lure (LEA-211): while a creature that must be blocked still has an available blocker, blocks cannot be confirmed.
       const lured = new Set(Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-211").map(c => c.attachedToInstanceId));
+      const blazePending = actions.some(a => a.type === "declare_blocker" && (this.state.cards[a.blockerInstanceId]?.modifiers ?? []).some(m => m.blocksAll));
       const lureStillPending = actions.some(a => a.type === "declare_blocker" && lured.has(a.attackerInstanceId));
-      if (!lureStillPending) actions.push({ id: "finish_blockers", type: "finish_blockers", playerId, label: "Conferma bloccanti" });
+      if (!lureStillPending && !blazePending) actions.push({ id: "finish_blockers", type: "finish_blockers", playerId, label: "Conferma bloccanti" });
       return actions;
     }
     // Circle of Protection: select one opposing source of its printed color.

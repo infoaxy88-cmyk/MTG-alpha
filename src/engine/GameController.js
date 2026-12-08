@@ -1027,7 +1027,7 @@ export class GameController {
       for (const blocker of blockers) {
         if (!hasAbility(blocker.definition, "First strike") && attacker) {
           let power = Math.max(0, blocker.stats.power);
-          if (blocker.instance.cardId === "LEA-179") { // Two-Headed Giant divides its damage between the attackers it blocks
+          if (blocker.instance.cardId === "LEA-179" || (blocker.instance.modifiers ?? []).some(m => m.blocksAll)) { // Two-Headed Giant divides its damage between the attackers it blocks
             const mine = pairs.filter(p => p.blockerIds.includes(blocker.instance.instanceId)).map(p => p.attackerId);
             if (mine.length > 1) power = Math.floor(power / mine.length) + (mine[0] === pair.attackerId ? power % mine.length : 0);
           }
