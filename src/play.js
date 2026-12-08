@@ -206,7 +206,7 @@ function renderActions(){
 }
 function rarityLabel(rarity) { return ({ common:"Comune", uncommon:"Non comune", rare:"Rara" })[rarity] ?? rarity ?? "—"; }
 function deckErrorMessage(reason) {
-  return ({ deck_full:"Il mazzo contiene già 40 carte.", not_owned:"Non possiedi altre copie di questa carta.", copy_limit:"Sono consentite al massimo quattro copie delle carte non-terra base.", not_in_deck:"Questa carta non è presente nel mazzo.", unknown_card:"Carta non riconosciuta." })[reason] ?? "Operazione non valida.";
+  return ({ deck_full:"Il mazzo contiene già 40 carte.", not_owned:"Non possiedi altre copie di questa carta.", copy_limit:"Sono consentite al massimo quattro copie delle carte non-terra base.", not_in_deck:"Questa carta non è presente nel mazzo.", unknown_card:"Carta non riconosciuta.", banned:"Questa carta è bandita: il motore non la supporta." })[reason] ?? "Operazione non valida.";
 }
 function renderDeckEditor() {
   const validation = deckBuilder.getValidation();

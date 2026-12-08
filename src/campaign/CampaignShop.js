@@ -1,3 +1,4 @@
+import { isBannedCard } from "../cards/BannedCards.js";
 const SHOP_VERSION = 1;
 export const SHOP_PRICES = Object.freeze({ common: 3, uncommon: 6, rare: 12 });
 export const BOOSTER_PRICE = 15;
@@ -24,7 +25,7 @@ export class CampaignShop {
     this.storage = storage === undefined ? browserStorage() : storage;
     this.storageKey = storageKey;
     this.rng = rng;
-    this.cards = this.db.getAll();
+    this.cards = this.db.getAll().filter(card => !isBannedCard(card)); // banned cards are never offered or put in boosters
     this.inventory = {};
     this.offers = [];
     this.nextOfferId = 1;
@@ -43,7 +44,7 @@ export class CampaignShop {
       this.nextOfferId = Number.isSafeInteger(data.nextOfferId) && data.nextOfferId > 0 ? data.nextOfferId : 1;
       this.starterInventoryInitialized = data.starterInventoryInitialized === true;
       this.offers = Array.isArray(data.offers)
-        ? data.offers.filter(o => this.db.getById(o?.cardId) && Number.isSafeInteger(o.price) && o.price > 0 && typeof o.id === "string").slice(0, OFFER_COUNT)
+        ? data.offers.filter(o => this.db.getById(o?.cardId) && !isBannedCard(o.cardId) && Number.isSafeInteger(o.price) && o.price > 0 && typeof o.id === "string").slice(0, OFFER_COUNT)
         : [];
     } catch {
       this.inventory = {};
@@ -91,7 +92,7 @@ export class CampaignShop {
   getInventory() {
     return Object.entries(this.inventory)
       .map(([cardId, count]) => ({ cardId, count, card: this.db.getById(cardId) }))
-      .filter(entry => entry.card)
+      .filter(entry => entry.card && !isBannedCard(entry.card))
       .sort((a, b) => a.card.name.localeCompare(b.card.name, "it"));
   }
 

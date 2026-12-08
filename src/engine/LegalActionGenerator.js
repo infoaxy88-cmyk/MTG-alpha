@@ -1,3 +1,4 @@
+import { isBannedCard } from "../cards/BannedCards.js";
 import { getAlphaAuraDefinition, isSupportedAlphaAura } from "./AlphaAuraRegistry.js";
 import { getCatalogSpell } from "./AlphaSpellCatalog.js";
 import { canBlockCreature, getEffectiveDefinition, getEffectiveStats, getLandTypes, getLandwalkTypes, getProtectionColors, hasAbility, hasProtectionFrom, isCreature, isWall } from "./CombatStats.js";
@@ -423,7 +424,7 @@ export class LegalActionGenerator {
   }
 
   getLegalActions(playerId) {
-    const actions = this.#baseLegalActions(playerId);
+    const actions = this.#baseLegalActions(playerId).filter(a => !(typeof a.cardId === "string" && /^cast_/.test(a.type) && isBannedCard(a.cardId)));
     // Nether Shadow (LEA-116): back from the graveyard during upkeep if >= 3 creatures are above it.
     if (this.state.status === "in_progress" && this.state.turn.phase === "upkeep" && playerId === this.state.turn.activePlayerId && !this.state.pendingUpkeep?.length) {
       const grave = this.state.getPlayer(playerId).zones.graveyard;
