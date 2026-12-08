@@ -128,6 +128,11 @@ export class ZoneManager {
         if (this.state.creatureDeathsThisTurn?.turn !== this.state.turn.number) this.state.creatureDeathsThisTurn = { turn: this.state.turn.number, count: 0 };
         this.state.creatureDeathsThisTurn.count += 1;
       }
+      if (instance.cardId === "LEA-031") { // Personal Incarnation: controller loses half of the remaining life, rounded up
+        const owner = this.state.getPlayer(instance.controllerId ?? instance.ownerId);
+        if (owner) { const loss = Math.ceil(Math.max(0, owner.life) / 2); owner.life -= loss; this.state.addLog({ type: "personal_incarnation_life_loss", playerId: owner.id, amount: loss });
+          if (owner.life <= 0 && this.state.status === "in_progress") { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(owner.id).id; } }
+      }
       if (/\bCreature\b/i.test(definition?.type ?? "")) { // Soul Net (LEA-270): pays {1} from the pool if available
         for (const net of Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-270")) {
           const owner = this.state.getPlayer(net.controllerId);
