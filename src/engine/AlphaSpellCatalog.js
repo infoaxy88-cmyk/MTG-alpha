@@ -1,3 +1,4 @@
+import { absorbDamage, addAbsorbShield, takeDamageTally } from "./DamageShields.js";
 import { getEffectiveDefinition, getEffectiveStats, getLandTypes, hasProtectionFrom, isCreature, isWall } from "./CombatStats.js";
 import { regenerateOrDestroyCreature } from "./Regeneration.js";
 
@@ -14,7 +15,7 @@ import { regenerateOrDestroyCreature } from "./Regeneration.js";
  */
 
 const fizzle = (card, reason = "illegal_target") => [{ type: "spell_fizzled", cardId: card.id, reason }];
-const defOf = (ctx, instance) => (instance ? getEffectiveDefinition(instance, ctx.cardDatabase.getById(instance.cardId)) : null);
+const defOf = (ctx, instance) => (instance ? getEffectiveDefinition(instance, ctx.cardDatabase.getById(instance.cardId), ctx) : null);
 const opponentOf = (ctx, playerId) => ctx.state.getOpponent(playerId);
 
 /** True if the creature is still a legal battlefield target for this card. */
@@ -114,24 +115,25 @@ function damagePlayerOrCreature(ctx, target, amount, label) {
   if (target?.kind === "player") {
     const player = ctx.state.getPlayer(target.playerId);
     if (!player) return fizzle(ctx.card);
-    player.life -= amount;
-    const events = [{ type: `${label}_damage_to_player`, casterId: ctx.casterId, targetPlayerId: player.id, amount, remainingLife: player.life }];
+    const dealt = absorbDamage(ctx.state, "player", player.id, amount);
+    player.life -= dealt;
+    const events = [{ type: `${label}_damage_to_player`, casterId: ctx.casterId, targetPlayerId: player.id, amount: dealt, remainingLife: player.life }];
     loseIfDead(ctx, player.id, ctx.casterId);
     return events;
   }
   const hit = creatureTarget(ctx, target);
   if (!hit) return fizzle(ctx.card);
-  hit.instance.markedDamage += amount;
+  hit.instance.markedDamage += absorbDamage(ctx.state, "creature", hit.instance.instanceId, amount);
   return [{ type: `${label}_damage_to_creature`, casterId: ctx.casterId, targetInstanceId: hit.instance.instanceId, amount }, ...sweepCreatures(ctx)];
 }
 
 const eachPlayerAndCreature = (ctx, amount, creaturePredicate, label) => {
   const events = [];
-  for (const player of ctx.state.players) { player.life -= amount; events.push({ type: `${label}_damage_to_player`, playerId: player.id, amount, remainingLife: player.life }); }
+  for (const player of ctx.state.players) { const dealt = absorbDamage(ctx.state, "player", player.id, amount); player.life -= dealt; events.push({ type: `${label}_damage_to_player`, playerId: player.id, amount: dealt, remainingLife: player.life }); }
   for (const instance of Object.values(ctx.state.cards)) {
     if (instance.zone !== "battlefield") continue;
     const definition = defOf(ctx, instance);
-    if (isCreature(definition) && creaturePredicate(definition)) instance.markedDamage += amount;
+    if (isCreature(definition) && creaturePredicate(definition)) instance.markedDamage += absorbDamage(ctx.state, "creature", instance.instanceId, amount);
   }
   events.push(...sweepCreatures(ctx));
   // If both players reach 0 together the game is a draw in the rules; here the opponent of the caster loses first.
@@ -155,8 +157,31 @@ function elementalBlast(ctx, target, color) {
 }
 
 const X_SPELLS = {
+  "LEA-072": { name: "Power Sink", targeting: "spell", x: {}, note: "Il giocatore bersaglio paga X automaticamente dal suo pool se può; altrimenti perde tutto il mana nel pool e la magia viene neutralizzata. Le sue terre non vengono TAPpate.",
+    resolve: (ctx, [t]) => {
+      const item = t?.kind === "spell" ? ctx.state.priority.stack.find(i => i.id === t.stackItemId) : null;
+      if (!item) return fizzle(ctx.card);
+      const owner = ctx.state.getPlayer(item.payload.casterId);
+      const total = Object.values(owner.manaPool).reduce((a, b) => a + b, 0);
+      if (total >= ctx.x) {
+        let left = ctx.x;
+        for (const color of Object.keys(owner.manaPool)) { const used = Math.min(left, owner.manaPool[color]); owner.manaPool[color] -= used; left -= used; }
+        return [{ type: "power_sink_paid", playerId: owner.id, amount: ctx.x }];
+      }
+      for (const color of Object.keys(owner.manaPool)) owner.manaPool[color] = 0;
+      return counterStackSpell(ctx, t);
+    } },
+  "LEA-021": { name: "Guardian Angel", targeting: "player_or_creature", x: {}, note: "Previene X danni al bersaglio fino a fine turno; il pagamento di {1} per prevenire altro danno non è implementato.",
+    resolve: (ctx, [t]) => {
+      if (t?.kind === "player") { if (!ctx.state.getPlayer(t.playerId)) return fizzle(ctx.card); addAbsorbShield(ctx.state, "player", t.playerId, ctx.x); }
+      else { const hit = creatureTarget(ctx, t); if (!hit) return fizzle(ctx.card); addAbsorbShield(ctx.state, "creature", hit.instance.instanceId, ctx.x); }
+      return [{ type: "damage_shield_created", target: t, amount: ctx.x }];
+    } },
   "LEA-149": { name: "Fireball", targeting: "player_or_creature", x: {}, note: "Un solo bersaglio (X danni); la divisione tra più bersagli non è implementata.",
     resolve: (ctx, [t]) => damagePlayerOrCreature(ctx, t, ctx.x, "fireball") },
+  "LEA-077": { name: "Siren's Call", targeting: "none", note: "Le creature non-Muro dell'avversario devono attaccare in questo turno (o nel prossimo se lanciata nel proprio turno). Non distrugge chi non ha attaccato perché le creature che possono attaccare vengono costrette.",
+    resolve: ctx => { const caster = ctx.controllerId ?? ctx.casterId; const active = ctx.state.turn.activePlayerId;
+      ctx.state.sirenCall = active !== caster ? { playerId: active, turn: ctx.state.turn.number } : { playerId: ctx.state.getOpponent(caster).id, turn: ctx.state.turn.number + 1 }; return []; } },
   "LEA-146": { name: "Earthquake", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => !d.abilities?.some(a => /^flying$/i.test(a)), "earthquake") },
   "LEA-200": { name: "Hurricane", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => d.abilities?.some(a => /^flying$/i.test(a)), "hurricane") },
   "LEA-088": { name: "Volcanic Eruption", targeting: "none", x: {}, note: "Le X Montagne distrutte sono scelte automaticamente: prima quelle dell'avversario.", resolve: ctx => {
@@ -196,7 +221,7 @@ const X_SPELLS = {
     if (t?.kind === "player") return damagePlayerOrCreature(ctx, t, ctx.x, "disintegrate");
     const hit = creatureTarget(ctx, t);
     if (!hit) return fizzle(ctx.card);
-    hit.instance.markedDamage += ctx.x;
+    hit.instance.markedDamage += absorbDamage(ctx.state, "creature", hit.instance.instanceId, ctx.x);
     const toughness = getEffectiveStats(hit.instance, hit.definition, ctx).toughness;
     const events = [{ type: "disintegrate_damage_to_creature", targetInstanceId: hit.instance.instanceId, amount: ctx.x }];
     if (hit.instance.markedDamage >= toughness || toughness <= 0) {
@@ -402,12 +427,56 @@ export const ALPHA_SPELLS = Object.freeze({
     tempModifier(ctx, hit.instance, { power, grantAbilities: ["Trample"] });
     return [{ type: "stats_modified", instanceId: hit.instance.instanceId, power, toughness: 0, duration: "until_end_of_turn" }];
   } },
+  "LEA-220": { name: "Tranquility", targeting: "none", resolve: ctx => Object.values(ctx.state.cards)
+    .filter(i => i.zone === "battlefield" && /\bEnchantment\b/i.test(ctx.cardDatabase.getById(i.cardId)?.type ?? ""))
+    .flatMap(i => destroyPermanent(ctx, i, { regenerate: false })) },
+  "LEA-056": { name: "Drain Power", targeting: "none", note: "Prende il mana nel pool dell'avversario e quello delle sue terre base stappate.", resolve: ctx => {
+    const opponent = opponentOf(ctx, ctx.casterId); const mine = ctx.state.getPlayer(ctx.casterId);
+    const colors = { Plains: "W", Island: "U", Swamp: "B", Mountain: "R", Forest: "G" };
+    for (const [color, amount] of Object.entries(opponent.manaPool)) { mine.manaPool[color] = (mine.manaPool[color] ?? 0) + amount; }
+    opponent.manaPool = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+    for (const land of landsOf(ctx, (_d, i) => i.controllerId === opponent.id)) {
+      const type = getLandTypes(ctx.cardDatabase.getById(land.cardId))[0];
+      if (!land.tapped && colors[type] && getLandTypes(ctx.cardDatabase.getById(land.cardId)).length === 1) mine.manaPool[colors[type]] += 1;
+      land.tapped = true;
+    }
+    return [{ type: "mana_drained", from: opponent.id, to: ctx.casterId }];
+  } },
+  "LEA-096": { name: "Contract from Below", targeting: "none", note: "Senza la regola dell'ante: scarta la mano e pesca otto carte.", resolve: ctx => {
+    const me = ctx.state.getPlayer(ctx.casterId);
+    for (const id of [...me.zones.hand]) if (id !== ctx.instance.instanceId) ctx.zoneManager.move(id, "graveyard");
+    return draw(ctx, ctx.casterId, 8);
+  } },
+  ...Object.fromEntries([["LEA-032", "Purelace", "W"], ["LEA-082", "Thoughtlace", "U"], ["LEA-101", "Deathlace", "B"], ["LEA-139", "Chaoslace", "R"], ["LEA-207", "Lifelace", "G"]]
+    .map(([id2, name, color]) => [id2, { name, targeting: "any_permanent", note: "Solo permanenti già in gioco (non magie in pila).", resolve: (ctx, [t]) => {
+      const permanent = t?.kind === "permanent" ? ctx.state.cards[t.instanceId] : null;
+      if (!permanent || permanent.zone !== "battlefield") return fizzle(ctx.card);
+      permanent.modifiers ??= []; permanent.modifiers.push({ setColor: [color], duration: "permanent" });
+      return [{ type: "color_changed", instanceId: permanent.instanceId, color }];
+    } }])),
+  "LEA-035": { name: "Reverse Damage", targeting: "none", note: "Converte in vita tutto il danno subito in questo turno (non solo quello di una fonte).", resolve: ctx => {
+    const amount = takeDamageTally(ctx.state, ctx.casterId);
+    const me = ctx.state.getPlayer(ctx.casterId); me.life += 2 * amount; // undo the loss and add it
+    return [{ type: "damage_reversed", playerId: me.id, amount, life: me.life }];
+  } },
+  "LEA-128": { name: "Simulacrum", targeting: "own_creature", resolve: (ctx, [t]) => {
+    const hit = creatureTarget(ctx, t);
+    if (!hit || hit.instance.controllerId !== ctx.casterId) return fizzle(ctx.card);
+    const amount = takeDamageTally(ctx.state, ctx.casterId);
+    ctx.state.getPlayer(ctx.casterId).life += amount;
+    hit.instance.markedDamage += amount;
+    return [{ type: "damage_redirected_to_creature", playerId: ctx.casterId, instanceId: hit.instance.instanceId, amount }];
+  } },
+  "LEA-188": { name: "Channel", targeting: "none", resolve: ctx => {
+    ctx.state.channelTurn = { playerId: ctx.casterId, turn: ctx.state.turn.number };
+    return [{ type: "channel_active", playerId: ctx.casterId }];
+  } },
   "LEA-221": { name: "Tsunami", targeting: "none", resolve: destroyAllLandsOfType("Island") },
   ...X_SPELLS
 });
 
 export const TARGETING = Object.freeze(["none", "creature", "own_creature", "player_or_creature", "land", "artifact",
-  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "own_graveyard_creature", "own_graveyard_card"]);
+  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "any_permanent", "own_graveyard_creature", "own_graveyard_card"]);
 
 export function getCatalogSpell(cardId) { return ALPHA_SPELLS[cardId] ?? null; }
 

@@ -18,7 +18,7 @@ export class UpkeepTriggerRegistry {
       if (typeof entry.upkeepCost.manaCost !== "string" || !entry.upkeepCost.manaCost) {
         throw new TypeError("Un costo di upkeep richiede manaCost.");
       }
-      if (!["sacrifice_self", "destroy_self", "discard_self", "damage_controller"].includes(entry.upkeepCost.onFailure?.type)) {
+      if (!["sacrifice_self", "destroy_self", "discard_self", "damage_controller", "tap_and_lose_land"].includes(entry.upkeepCost.onFailure?.type)) {
         throw new Error("Effetto di mancato pagamento non supportato.");
       }
       if (entry.upkeepCost.onFailure.type === "damage_controller" &&
@@ -68,6 +68,8 @@ export class UpkeepTriggerRegistry {
       { cardId: "LEA-233", scope: "opponent_upkeep", effect: { type: "damage_opponent_excess_hand" } },
       // Howling Mine (LEA-247): each active player draws an additional card if it is untapped.
       { cardId: "LEA-247", scope: "each_player_draw", effect: { type: "draw_extra_card", requiresUntappedSource: true } },
+      // Demonic Hordes (LEA-103): pay {B}{B}{B} each upkeep or it becomes tapped and you lose a land.
+      { cardId: "LEA-103", scope: "controller_upkeep", upkeepCost: { manaCost: "{B}{B}{B}", onFailure: { type: "tap_and_lose_land" } } },
       // Meekstone (LEA-260): creatures with power greater than 2 do not untap normally.
       { cardId: "LEA-260", scope: "controller_upkeep", staticEffects: ["skip_untap_power_greater_than_2"] },
       // Winter Orb (LEA-275): while untapped, each player untaps at most one land.

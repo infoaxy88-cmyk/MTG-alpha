@@ -1,6 +1,6 @@
 import { ManaManager } from "./ManaManager.js";
 import { UpkeepTriggerRegistry } from "./UpkeepTriggerRegistry.js";
-import { getEffectiveStats } from "./CombatStats.js";
+import { getEffectiveStats, getLandTypes } from "./CombatStats.js";
 import { getAlphaAuraDefinition } from "./AlphaAuraRegistry.js";
 
 /** Turn lifecycle automation. Rules marked provisional are configurable and must be historically verified. */
@@ -53,7 +53,7 @@ export class TurnManager {
     }
     const player = this.state.getPlayer(playerId);
     const instance = this.state.cards[instanceId];
-    if (!player || player.zones.hand.length <= this.handLimit || !instance || instance.zone !== "hand" || instance.ownerId !== playerId) {
+    if (!player || player.zones.hand.length <= this.handLimit || Object.values(this.state.cards).some(c => c.zone === "battlefield" && c.cardId === "LEA-257" && c.controllerId === playerId) || !instance || instance.zone !== "hand" || instance.ownerId !== playerId) {
       throw new Error("Carta non valida da scartare o limite mano già rispettato.");
     }
     if (!this.zoneManager) throw new Error("ZoneManager non configurato nel TurnManager.");
@@ -86,6 +86,13 @@ export class TurnManager {
         const eventType = failure.type === "destroy_self" ? "upkeep_cost_failed_permanent_destroyed" :
           failure.type === "discard_self" ? "upkeep_cost_failed_permanent_discarded" : "upkeep_cost_failed_permanent_sacrificed";
         events.push({ type: eventType, playerId, instanceId: obligation.instanceId, cardId: obligation.cardId });
+      } else if (failure.type === "tap_and_lose_land") {
+        const hordes = this.state.cards[obligation.instanceId];
+        if (hordes?.zone === "battlefield") hordes.tapped = true;
+        const lands = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.controllerId === playerId &&
+          /\bLand\b/i.test(this.cardDatabase?.getById?.(c.cardId)?.type ?? "")).sort((a, b) => Number(b.tapped) - Number(a.tapped));
+        if (lands[0]) this.zoneManager.move(lands[0].instanceId, "graveyard");
+        events.push({ type: "upkeep_cost_failed_tap_and_lose_land", playerId, instanceId: obligation.instanceId, landInstanceId: lands[0]?.instanceId ?? null });
       } else if (failure.type === "damage_controller") {
         const player = this.state.getPlayer(playerId);
         player.life -= failure.amount;
@@ -133,9 +140,12 @@ export class TurnManager {
       const battlefield = Object.values(this.state.cards).filter(instance => instance.zone === "battlefield");
       const winterOrbActive = battlefield.some(source => this.upkeepRegistry.hasStaticEffect(source.cardId, "skip_land_untap_except_one") && !source.tapped);
       let landsUntapped = 0;
+      let creaturesUntapped = 0;
+      const smokeActive = battlefield.some(source => source.cardId === "LEA-175");
       for (const instance of battlefield) {
         if (instance.controllerId !== playerId || !instance.tapped) continue;
-        const skipsItsUntap = this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_untap") ||
+        const paralyzed = battlefield.some(a => a.cardId === "LEA-119" && a.attachedToInstanceId === instance.instanceId);
+        const skipsItsUntap = paralyzed || this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_untap") ||
           this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_all_untap");
         const meekstoneActive = battlefield.some(source =>
           source.zone === "battlefield" && this.upkeepRegistry.hasStaticEffect(source.cardId, "skip_untap_power_greater_than_2"));
@@ -144,8 +154,10 @@ export class TurnManager {
         const skipsForPower = meekstoneActive && stats?.power > 2 && /\bCreature\b/i.test(definition?.type ?? "");
         const isLand = /\bLand\b/i.test(definition?.type ?? "");
         const skipsForWinterOrb = winterOrbActive && isLand && landsUntapped >= 1;
-        if (!stasisActive && !skipsItsUntap && !skipsForPower && !skipsForWinterOrb) {
+        const smokeSkips = smokeActive && /\bCreature\b/i.test(definition?.type ?? "") && creaturesUntapped >= 1; // Smoke (LEA-175)
+        if (!stasisActive && !skipsItsUntap && !skipsForPower && !skipsForWinterOrb && !smokeSkips) {
           instance.tapped = false;
+          if (smokeActive && /\bCreature\b/i.test(definition?.type ?? "")) creaturesUntapped++;
           if (isLand && winterOrbActive) landsUntapped++;
           events.push({ type: "permanent_untapped", playerId, instanceId: instance.instanceId });
         } else if (skipsForPower) {
@@ -156,6 +168,26 @@ export class TurnManager {
       }
     }
     if (phase === "upkeep") {
+      // Lord of the Pit (LEA-114): sacrifice another creature (the cheapest) or take 7 damage.
+      for (const lord of Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-114" && c.controllerId === playerId)) {
+        const mv = c => [...String(this.cardDatabase?.getById?.(c.cardId)?.manaCost ?? "").matchAll(/\{(\d+|[WUBRGC])\}/g)].reduce((n, m) => n + (Number(m[1]) || 1), 0);
+        const fodder = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.controllerId === playerId && c.instanceId !== lord.instanceId &&
+          /\bCreature\b/i.test(this.cardDatabase?.getById?.(c.cardId)?.type ?? "")).sort((a, b) => mv(a) - mv(b))[0];
+        if (fodder) { this.zoneManager.move(fodder.instanceId, "graveyard"); events.push({ type: "lord_of_the_pit_sacrifice", instanceId: fodder.instanceId }); }
+        else {
+          player.life -= 7; events.push({ type: "lord_of_the_pit_damage", playerId, amount: 7, remainingLife: player.life });
+          if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(playerId).id; events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId }); }
+        }
+      }
+      // Karma (LEA-026): 1 damage per Swamp the active player controls, for each Karma in play.
+      const field = Object.values(this.state.cards).filter(c => c.zone === "battlefield");
+      const karmas = field.filter(c => c.cardId === "LEA-026").length;
+      const swamps = field.filter(c => c.controllerId === playerId && getLandTypes(this.cardDatabase?.getById?.(c.cardId)).includes("Swamp")).length;
+      if (karmas && swamps && this.state.status === "in_progress") {
+        player.life -= karmas * swamps;
+        events.push({ type: "karma_damage", playerId, amount: karmas * swamps, remainingLife: player.life });
+        if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(playerId).id; events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId }); }
+      }
       // Auras that damage the enchanted permanent's controller each upkeep (Cursed Land, Wanderlust, Warp Artifact).
       for (const aura of Object.values(this.state.cards)) {
         if (aura.zone !== "battlefield" || !aura.attachedToInstanceId) continue;
@@ -241,6 +273,23 @@ export class TurnManager {
         if (instance.zone === "battlefield" && instance.markedDamage > 0) {
           instance.markedDamage = 0;
           events.push({ type: "marked_damage_cleared", instanceId: instance.instanceId });
+        }
+        if (instance.zone === "battlefield" && instance.cardId === "LEA-126" && this.state.creatureDeathsThisTurn?.turn === this.state.turn.number) {
+          const n = this.state.creatureDeathsThisTurn.count; // Scavenging Ghoul: a counter per creature destroyed this turn
+          instance.modifiers ??= []; instance.modifiers.push({ power: n, toughness: n, duration: "permanent" });
+          this.state.creatureDeathsThisTurn.count = 0;
+          events.push({ type: "ghoul_counters", instanceId: instance.instanceId, amount: n });
+        }
+        if (instance.zone === "battlefield" && instance.cardId === "LEA-120" &&
+            !Object.values(this.state.cards).some(c => c.zone === "battlefield" && /\bCreature\b/i.test(this.cardDatabase?.getById?.(c.cardId)?.type ?? ""))) {
+          this.zoneManager.move(instance.instanceId, "graveyard"); // Pestilence is discarded at end of turn if no creatures are in play
+          events.push({ type: "pestilence_discarded", instanceId: instance.instanceId });
+          continue;
+        }
+        if (instance.zone === "battlefield" && (instance.modifiers ?? []).some(m => m.mustAttack) && instance.attackedTurn !== this.state.turn.number) {
+          this.zoneManager.move(instance.instanceId, "graveyard"); // Nettling Imp: did not attack
+          events.push({ type: "creature_destroyed_end_of_turn", instanceId: instance.instanceId, cardId: instance.cardId });
+          continue;
         }
         if (instance.zone === "battlefield" && instance.destroyAtEndOfTurn === this.state.turn.number) {
           instance.destroyAtEndOfTurn = null;

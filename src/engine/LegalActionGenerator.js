@@ -21,15 +21,15 @@ export class LegalActionGenerator {
 
   /** Definition of a battlefield instance seen through its modifiers (granted keywords, protection). */
   #effective(instance) {
-    return instance ? getEffectiveDefinition(instance, this.cardDatabase.getById(instance.cardId)) : null;
+    return instance ? getEffectiveDefinition(instance, this.cardDatabase.getById(instance.cardId), { state: this.state, cardDatabase: this.cardDatabase }) : null;
   }
 
   /** Basic land types controlled by a player (landwalk). */
   #landTypesOf(playerId) {
     const types = new Set();
-    for (const id of this.state.getPlayer(playerId)?.zones.battlefield ?? []) {
+    for (const id of this.#controlled(playerId)) {
       const land = this.state.cards[id];
-      if (land) for (const type of getLandTypes(this.cardDatabase.getById(land.cardId))) types.add(type);
+      if (land) for (const type of getLandTypes(getEffectiveDefinition(land, this.cardDatabase.getById(land.cardId)))) types.add(type);
     }
     return types;
   }
@@ -54,7 +54,7 @@ export class LegalActionGenerator {
       }
     }
     // Enchantments that counter spells of a colour (Deathgrip, Lifeforce) resolve immediately, like an interrupt.
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId) continue;
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
@@ -69,8 +69,11 @@ export class LegalActionGenerator {
         }
       }
     }
+    if (this.state.channelTurn?.turn === this.state.turn.number && this.state.channelTurn.playerId === playerId && this.state.getPlayer(playerId).life > 1) {
+      actions.push({ id: "channel_mana", type: "channel_mana", playerId, label: "Channel: paga 1 vita per {C}" });
+    }
     // Mana abilities remain immediate and do not use the stack.
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || source.tapped) continue;
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
@@ -86,7 +89,7 @@ export class LegalActionGenerator {
       }
     }
     // Artifact self-untap abilities are offered while their source is tapped.
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || !source.tapped) continue;
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
@@ -100,18 +103,18 @@ export class LegalActionGenerator {
     const basicLandColors = [
       ["Plains", "W"], ["Island", "U"], ["Swamp", "B"], ["Mountain", "R"], ["Forest", "G"]
     ];
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || source.tapped) continue;
-      const definition = this.cardDatabase.getById(source.cardId);
-      const landMatch = String(definition?.type ?? "").match(/^Basic Land \u2014 (Plains|Island|Swamp|Mountain|Forest)$/i);
+      const definition = getEffectiveDefinition(source, this.cardDatabase.getById(source.cardId));
+      const landMatch = String(definition?.type ?? "").match(/^Basic Land \u2014 (Plains|Island|Swamp|Mountain|Forest)\b/i);
       if (!landMatch) continue;
       const color = basicLandColors.find(([name]) => name.toLowerCase() === landMatch[1].toLowerCase())?.[1];
       if (color) actions.push({ id: `tap_basic_land:${sourceId}:${color}`, type: "tap_basic_land_for_mana", playerId, instanceId: sourceId, color, label: `TAP ${definition.name}: aggiungi {${color}}` });
     }
 
     // Non-mana activated abilities use the same priority/stack path as spells.
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || source.tapped) continue;
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
@@ -128,7 +131,7 @@ export class LegalActionGenerator {
       }
     }
     // Non-mana activated abilities can also be activated while the player has priority.
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || source.tapped) continue;
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
@@ -145,7 +148,7 @@ export class LegalActionGenerator {
       }
     }
     if (window === "after_blockers") {
-      for (const artifactId of player.zones.battlefield) {
+      for (const artifactId of this.#controlled(player.id)) {
         const artifact = this.state.cards[artifactId];
         const prevention = artifact && this.preventionAbilityRegistry?.get(artifact.cardId);
         if (!artifact || artifact.controllerId !== playerId || prevention?.mode !== "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
@@ -163,12 +166,12 @@ export class LegalActionGenerator {
       return actions;
     }
     if (window !== "after_attackers") return actions;
-    for (const enchantmentId of player.zones.battlefield) {
+    for (const enchantmentId of this.#controlled(player.id)) {
       const enchantment = this.state.cards[enchantmentId];
       if (!enchantment || enchantment.controllerId !== playerId) continue;
       const prevention = this.preventionAbilityRegistry?.get(enchantment.cardId);
       if (!prevention || prevention.mode === "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
-      for (const sourceId of this.state.getOpponent(playerId).zones.battlefield) {
+      for (const sourceId of this.#controlled(this.state.getOpponent(playerId).id)) {
         const source = this.state.cards[sourceId];
         const definition = source && this.cardDatabase.getById(source.cardId);
         if (!source || !definition?.color?.includes(prevention.sourceColor)) continue;
@@ -191,6 +194,23 @@ export class LegalActionGenerator {
     if (ability.targeting === "self") {
       const source = this.state.cards[sourceInstanceId];
       return source?.zone === "battlefield" ? [{ kind: "creature", instanceId: sourceInstanceId, label: this.cardDatabase.getById(source.cardId)?.name }] : [];
+    }
+    if (ability.targeting === "non_wall_creature") {
+      return this.#getCreatureTargets(sourceCardId).filter(t => !/\bWall\b/i.test(this.#effective(this.state.cards[t.instanceId])?.type ?? ""));
+    }
+    if (ability.targeting === "own_creature") {
+      const me = this.state.cards[sourceInstanceId]?.controllerId;
+      return this.#getCreatureTargets(sourceCardId).filter(t => {
+        const inst = this.state.cards[t.instanceId];
+        if (inst.controllerId !== me) return false;
+        if (ability.effect.maxPower === undefined) return true;
+        return (getEffectiveStats(inst, this.cardDatabase.getById(inst.cardId), { state: this.state, cardDatabase: this.cardDatabase })?.power ?? 99) <= ability.effect.maxPower;
+      });
+    }
+    if (ability.targeting === "land") return this.#catalogTargets("land", sourceCardId, null);
+    if (ability.targeting === "tapped_land") {
+      const me = this.state.cards[sourceInstanceId]?.controllerId;
+      return this.#catalogTargets("land", sourceCardId, me).filter(t => this.state.cards[t.instanceId].tapped && this.state.cards[t.instanceId].controllerId === me);
     }
     if (ability.targeting === "wall") return this.#getCreatureTargets(sourceCardId).filter(t => isWall(this.#effective(this.state.cards[t.instanceId])));
     if (ability.targeting === "permanent_of_color") {
@@ -260,6 +280,11 @@ export class LegalActionGenerator {
     return targets;
   }
 
+  /** Ids of the battlefield permanents a player controls (control may differ from ownership). */
+  #controlled(playerId) {
+    return Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.controllerId === playerId).map(c => c.instanceId);
+  }
+
   /** Gloom (LEA-110): white spells cost {3} more. */
   #taxed(definition, cost) {
     const gloom = Object.values(this.state.cards).some(c => c.zone === "battlefield" && c.cardId === "LEA-110");
@@ -268,7 +293,15 @@ export class LegalActionGenerator {
 
   #auraTargets(cardId, playerId) {
     const kind = getAlphaAuraDefinition(cardId)?.enchant ?? "creature";
-    if (kind === "land" || kind === "artifact") return this.#catalogTargets(kind, cardId, playerId);
+    if (getAlphaAuraDefinition(cardId)?.chooseLandType) { // Phantasmal Terrain: one target per land and chosen basic type
+      return this.#catalogTargets("land", cardId, playerId).flatMap(t => ["Plains", "Island", "Swamp", "Mountain", "Forest"]
+        .map(landType => ({ ...t, landType, label: `${t.label} → ${landType}` })));
+    }
+    if (kind === "land" || kind === "artifact" || kind === "enchantment") return this.#catalogTargets(kind, cardId, playerId).filter(t => t.instanceId !== undefined);
+    if (kind === "graveyard_creature") {
+      return this.state.players.flatMap(p => p.zones.graveyard).filter(id => isCreature(this.cardDatabase.getById(this.state.cards[id]?.cardId)))
+        .map(id => ({ kind: "graveyard_card", instanceId: id, label: this.cardDatabase.getById(this.state.cards[id].cardId)?.name }));
+    }
     const creatures = this.#getCreatureTargets(cardId);
     if (kind === "wall") return creatures.filter(t => isWall(this.#effective(this.state.cards[t.instanceId])));
     if (kind === "flying_creature") return creatures.filter(t => hasAbility(this.#effective(this.state.cards[t.instanceId]), "Flying"));
@@ -335,6 +368,8 @@ export class LegalActionGenerator {
       land: d => /\bLand\b/i.test(d.type ?? ""),
       artifact: d => /\bArtifact\b/i.test(d.type ?? ""),
       artifact_or_enchantment: d => /\b(Artifact|Enchantment)\b/i.test(d.type ?? ""),
+      any_permanent: () => true,
+      enchantment: d => /\bEnchantment\b/i.test(d.type ?? ""),
       tappable: d => /\b(Land|Creature|Artifact)\b/i.test(d.type ?? "")
     }[spec];
     if (!wanted) return [];
@@ -382,7 +417,7 @@ export class LegalActionGenerator {
         obligationId: pendingUpkeep.id, instanceId: pendingUpkeep.instanceId,
         label: "Non pagare il mantenimento" });
       // Mana abilities may be needed to pay an upkeep cost.
-      for (const instanceId of player.zones.battlefield) {
+      for (const instanceId of this.#controlled(player.id)) {
         const instance = this.state.cards[instanceId];
         if (!instance || instance.controllerId !== playerId || instance.tapped) continue;
         for (const ability of this.activatedAbilityRegistry?.get(instance.cardId) ?? []) {
@@ -399,10 +434,11 @@ export class LegalActionGenerator {
       }
       return actions;
     }
-    const mustDiscard = phase === "discard" && player.zones.hand.length > 7;
+    const noHandLimit = this.#controlled(playerId).some(id => this.state.cards[id].cardId === "LEA-257"); // Library of Leng
+    const mustDiscard = phase === "discard" && !noHandLimit && player.zones.hand.length > 7;
     const actions = mustDiscard ? [] : [{ id: "advance_phase", type: "advance_phase", playerId, label: "Avanza fase" }];
     // Basalt Monolith and Mana Vault can be untapped by paying their printed cost.
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || !source.tapped) continue;
       for (const ability of this.activatedAbilityRegistry?.get(source.cardId) ?? []) {
@@ -411,12 +447,12 @@ export class LegalActionGenerator {
           instanceId: sourceId, cardId: source.cardId, abilityKey: ability.abilityKey, label: ability.label });
       }
     }
-    if (phase === "discard" && player.zones.hand.length > 7) {
+    if (phase === "discard" && !noHandLimit && player.zones.hand.length > 7) {
       for (const instanceId of player.zones.hand) actions.push({ id: `discard:${instanceId}`, type: "discard_card", playerId, instanceId, label: "Scarta una carta" });
       return actions;
     }
     if (phase === "declare_attackers") {
-      for (const instanceId of player.zones.battlefield) {
+      for (const instanceId of this.#controlled(player.id)) {
         const instance = this.state.cards[instanceId];
         const definition = this.#effective(instance);
         if (definition && /\bCreature\b/i.test(definition.type ?? "") &&
@@ -427,14 +463,20 @@ export class LegalActionGenerator {
             instanceId, label: `Attacca con ${definition.name}` });
         }
       }
-      actions.push({ id: "finish_attackers", type: "finish_attackers", playerId, label: "Conferma attaccanti" });
+      const sirens = this.state.sirenCall?.playerId === playerId && this.state.sirenCall.turn === this.state.turn.number;
+      const forcedPending = actions.some(a => {
+        if (a.type !== "declare_attacker") return false;
+        const inst = this.state.cards[a.instanceId];
+        return (sirens && !/\bWall\b/i.test(this.#effective(inst)?.type ?? "")) || (inst.modifiers ?? []).some(m => m.mustAttack);
+      });
+      if (!forcedPending) actions.push({ id: "finish_attackers", type: "finish_attackers", playerId, label: "Conferma attaccanti" });
       return actions;
     }
     if (phase === "declare_blockers") {
       const opponent = player; // playerId is the defending player in this phase
       const usedBlockers = new Set(Object.values(this.state.combat.blockers).flatMap(value => Array.isArray(value) ? value : value ? [value] : []));
       for (const attackerId of this.state.combat.attackers) {
-        for (const blockerId of opponent.zones.battlefield) {
+        for (const blockerId of this.#controlled(opponent.id)) {
           const blocker = this.state.cards[blockerId];
           const definition = this.#effective(blocker);
           const attacker = this.state.cards[attackerId];
@@ -448,12 +490,12 @@ export class LegalActionGenerator {
         }
       }
       // Circle of Protection: select one opposing source of its printed color.
-      for (const enchantmentId of player.zones.battlefield) {
+      for (const enchantmentId of this.#controlled(player.id)) {
         const enchantment = this.state.cards[enchantmentId];
         if (!enchantment || enchantment.controllerId !== playerId) continue;
         const prevention = this.preventionAbilityRegistry?.get(enchantment.cardId);
         if (!prevention || prevention.mode === "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
-        for (const sourceId of this.state.getOpponent(playerId).zones.battlefield) {
+        for (const sourceId of this.#controlled(this.state.getOpponent(playerId).id)) {
           const source = this.state.cards[sourceId];
           const sourceDefinition = source && this.cardDatabase.getById(source.cardId);
           if (!source || !sourceDefinition?.color?.includes(prevention.sourceColor)) continue;
@@ -463,16 +505,19 @@ export class LegalActionGenerator {
             label: `${prevention.label}: scegli ${sourceDefinition.name}` });
         }
       }
-      actions.push({ id: "finish_blockers", type: "finish_blockers", playerId, label: "Conferma bloccanti" });
+      // Lure (LEA-211): while a creature that must be blocked still has an available blocker, blocks cannot be confirmed.
+      const lured = new Set(Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-211").map(c => c.attachedToInstanceId));
+      const lureStillPending = actions.some(a => a.type === "declare_blocker" && lured.has(a.attackerInstanceId));
+      if (!lureStillPending) actions.push({ id: "finish_blockers", type: "finish_blockers", playerId, label: "Conferma bloccanti" });
       return actions;
     }
     // Circle of Protection: select one opposing source of its printed color.
-    for (const enchantmentId of player.zones.battlefield) {
+    for (const enchantmentId of this.#controlled(player.id)) {
       const enchantment = this.state.cards[enchantmentId];
       if (!enchantment || enchantment.controllerId !== playerId) continue;
       const prevention = this.preventionAbilityRegistry?.get(enchantment.cardId);
       if (!prevention || prevention.mode === "forcefield" || !this.manaManager.canPay(playerId, prevention.manaCost)) continue;
-      for (const sourceId of this.state.getOpponent(playerId).zones.battlefield) {
+      for (const sourceId of this.#controlled(this.state.getOpponent(playerId).id)) {
         const source = this.state.cards[sourceId];
         const sourceDefinition = source && this.cardDatabase.getById(source.cardId);
         if (!source || !sourceDefinition?.color?.includes(prevention.sourceColor)) continue;
@@ -485,7 +530,7 @@ export class LegalActionGenerator {
 
     // Explicit mana abilities are available to the player holding priority and
     // during modeled upkeep choices; they resolve immediately without the stack.
-    for (const instanceId of player.zones.battlefield) {
+    for (const instanceId of this.#controlled(player.id)) {
       const instance = this.state.cards[instanceId];
       if (!instance || instance.controllerId !== playerId || instance.tapped) continue;
       const sourceDefinition = this.cardDatabase.getById(instance.cardId);
@@ -506,19 +551,23 @@ export class LegalActionGenerator {
     }
     // Basic lands produce one mana of their printed color.
     const basicLandColors = [["Plains", "W"], ["Island", "U"], ["Swamp", "B"], ["Mountain", "R"], ["Forest", "G"]];
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || source.tapped) continue;
-      const definition = this.cardDatabase.getById(source.cardId);
-      const landMatch = String(definition?.type ?? "").match(/^Basic Land \u2014 (Plains|Island|Swamp|Mountain|Forest)$/i);
+      const definition = getEffectiveDefinition(source, this.cardDatabase.getById(source.cardId));
+      const landMatch = String(definition?.type ?? "").match(/^Basic Land \u2014 (Plains|Island|Swamp|Mountain|Forest)\b/i);
       if (!landMatch) continue;
       const color = basicLandColors.find(([name]) => name.toLowerCase() === landMatch[1].toLowerCase())?.[1];
       if (color) actions.push({ id: `tap_basic_land:${sourceId}:${color}`, type: "tap_basic_land_for_mana", playerId, instanceId: sourceId, color, label: `TAP ${definition.name}: aggiungi {${color}}` });
     }
 
+    if (this.state.channelTurn?.turn === this.state.turn.number && this.state.channelTurn.playerId === playerId && player.life > 1 &&
+        !actions.some(x => x.type === "channel_mana")) {
+      actions.push({ id: "channel_mana", type: "channel_mana", playerId, label: "Channel: paga 1 vita per {C}" });
+    }
     if (phase !== "main") return actions;
 
-    for (const sourceId of player.zones.battlefield) {
+    for (const sourceId of this.#controlled(player.id)) {
       const source = this.state.cards[sourceId];
       if (!source || source.controllerId !== playerId || source.tapped) continue;
       const sourceDefinition = this.cardDatabase.getById(source.cardId);
@@ -534,7 +583,7 @@ export class LegalActionGenerator {
       }
     }
 
-    const controlsFastbond = player.zones.battlefield.some(instanceId => {
+    const controlsFastbond = this.#controlled(player.id).some(instanceId => {
       const permanent = this.state.cards[instanceId];
       return permanent?.zone === "battlefield" && permanent.controllerId === playerId && permanent.cardId === "LEA-192";
     });
@@ -557,7 +606,7 @@ export class LegalActionGenerator {
       const definition = instance && this.cardDatabase.getById(instance.cardId);
       if (!definition || !/^Sorcery\b/i.test(definition.type ?? "")) continue;
       if (!this.spellRegistry?.has(definition.id)) continue;
-      for (const target of this.#getInstantTargets(definition.id, playerId)) {
+      for (const target of (getCatalogSpell(definition.id) ? this.#getInstantTargets(definition.id, playerId) : [{ kind: "none" }])) {
         for (const { cost, x } of this.#costVariants(definition, playerId, target)) {
           if (!this.manaManager.canPay(playerId, cost)) continue;
           actions.push({
@@ -587,7 +636,9 @@ export class LegalActionGenerator {
       if (!supported || !definition || /{X}/i.test(definition.manaCost ?? "")) continue;
       const cost = this.#taxed(definition, definition.manaCost ?? "");
       if (!this.manaManager.canPay(playerId, cost)) continue;
-      const targets = isAura ? this.#auraTargets(definition.id, playerId) : [null];
+      const targets = isAura ? this.#auraTargets(definition.id, playerId)
+        : ["LEA-051", "LEA-087"].includes(definition.id) ? this.#getCreatureTargets(definition.id)
+        : definition.id === "LEA-053" ? this.#catalogTargets("artifact", definition.id, playerId) : [null];
       for (const target of targets) actions.push({
         id: `cast_permanent:${instanceId}${target ? `:${this.#targetKey(target)}` : ""}`, type: "cast_permanent", playerId,
         instanceId, cardId: definition.id, manaCost: cost, ...(target ? { target } : {}),
@@ -596,7 +647,7 @@ export class LegalActionGenerator {
     }
 
     // Basic creature tapping only; summoning-sickness timing is provisional.
-    for (const instanceId of player.zones.battlefield) {
+    for (const instanceId of this.#controlled(player.id)) {
       const instance = this.state.cards[instanceId];
       const definition = instance && this.cardDatabase.getById(instance.cardId);
       const hasTapAbility = (this.activatedAbilityRegistry?.get(instance?.cardId) ?? []).some(ability => ability.cost.tap);

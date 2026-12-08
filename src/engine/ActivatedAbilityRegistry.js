@@ -7,7 +7,7 @@ export class ActivatedAbilityRegistry {
       throw new TypeError("Registrazione abilità attivata non valida.");
     }
     const effect = definition.effect;
-    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice", "pump_creature", "counter_spell_of_color", "destroy_wall", "destroy_color_permanent", "prevent_one_damage", "draw_card"].includes(effect.type)) {
+    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice", "pump_creature", "counter_spell_of_color", "destroy_wall", "destroy_color_permanent", "prevent_one_damage", "draw_card", "grant_temp_modifier", "pestilence_pulse", "untap_permanent", "prevent_life_loss", "destroy_land"].includes(effect.type)) {
       throw new Error("Effetto di abilità attivata non supportato.");
     }
     if (effect.type === "add_mana") {
@@ -148,6 +148,20 @@ export function createAlphaManaAbilityRegistry() {
     registry.register(id, "pump_self", { cost: { mana }, effect: { type: "pump_creature", power, toughness, ...(limit ? { limit } : {}) }, targeting: "self",
       label: `${name}: ${power >= 0 ? "+" : ""}${power}/${toughness >= 0 ? "+" : ""}${toughness} fino a fine turno` });
   }
+  registry.register("LEA-143", "unblockable", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { blockRestriction: "unblockable" }, maxPower: 2 },
+    targeting: "own_creature", label: "Dwarven Warriors: non bloccabile (forza <= 2)" });
+  registry.register("LEA-176", "flying_gift", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] }, destroyAtEndOfTurn: true },
+    targeting: "own_creature", label: "Stone Giant: volare (la creatura muore a fine turno)" });
+  registry.register("LEA-117", "force_attack", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { mustAttack: true } },
+    targeting: "non_wall_creature", label: "Nettling Imp: la creatura deve attaccare (altrimenti muore a fine turno)" });
+  registry.register("LEA-153", "fly_self", { cost: { mana: "{R}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] } },
+    targeting: "self", label: "Goblin Balloon Brigade: volare" });
+  registry.register("LEA-120", "pulse", { cost: { mana: "{B}" }, effect: { type: "pestilence_pulse" }, targeting: null, label: "Pestilence: 1 danno a ogni creatura e giocatore" });
+  registry.register("LEA-205", "untap_land", { cost: { tap: true }, effect: { type: "untap_permanent" }, targeting: "tapped_land", label: "Ley Druid: stappa una terra" });
+  registry.register("LEA-237", "conservator", { cost: { mana: "{3}" }, effect: { type: "prevent_life_loss", amount: 2 }, targeting: null, label: "Conservator: previeni la perdita di 2 vite" });
+  registry.register("LEA-253", "animate", { cost: { mana: "{2}" }, effect: { type: "grant_temp_modifier", modifier: { animate: true, animateStats: { power: 3, toughness: 6 } } },
+    targeting: "self", label: "Jade Statue: diventa una creatura 3/6 fino a fine turno" });
+  registry.register("LEA-103", "destroy_land", { cost: { tap: true }, effect: { type: "destroy_land" }, targeting: "land", label: "Demonic Hordes: distruggi una terra" });
   registry.register("LEA-070", "ping", { cost: { tap: true }, effect: { type: "damage", amount: 1 }, targeting: "player_or_creature", label: "Pirate Ship: 1 danno" });
   registry.register("LEA-165", "artillery", { cost: { tap: true }, effect: { type: "damage", amount: 2, selfDamage: 3 }, targeting: "player_or_creature", label: "Orcish Artillery: 2 danni (3 a te)" });
   registry.register("LEA-142", "demolish_wall", { cost: { tap: true }, effect: { type: "destroy_wall" }, targeting: "wall", label: "Dwarven Demolition Team: distruggi un Muro" });

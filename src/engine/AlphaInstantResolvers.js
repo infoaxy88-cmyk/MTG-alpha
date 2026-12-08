@@ -1,3 +1,4 @@
+import { absorbDamage } from "./DamageShields.js";
 import { getEffectiveStats, hasProtectionFrom } from "./CombatStats.js";
 import { regenerateOrDestroyCreature } from "./Regeneration.js";
 import { registerAlphaCatalogResolvers } from "./AlphaSpellCatalog.js";
@@ -21,9 +22,10 @@ export function registerAlphaInstantResolvers(registry) {
       if (target?.kind === "player") {
         const player = state.getPlayer(target.playerId);
         if (!player) return { events: [{ type: "spell_fizzled", cardId: card.id, reason: "illegal_target" }] };
-        player.life -= 3;
+        const dealt = absorbDamage(state, "player", player.id, 3);
+        player.life -= dealt;
         if (player.life <= 0) { state.status = "finished"; state.winnerId = casterId; }
-        return { events: [{ type: "lightning_bolt_damage_to_player", casterId, targetPlayerId: target.playerId, amount: 3, remainingLife: player.life }] };
+        return { events: [{ type: "lightning_bolt_damage_to_player", casterId, targetPlayerId: target.playerId, amount: dealt, remainingLife: player.life }] };
       }
       if (target?.kind === "creature") {
         const creature = state.cards[target.instanceId];
@@ -33,7 +35,7 @@ export function registerAlphaInstantResolvers(registry) {
         }
         const toughness = getEffectiveStats(creature, creatureDefinition, context)?.toughness;
         if (!Number.isFinite(toughness)) return { events: [{ type: "spell_fizzled", cardId: card.id, reason: "missing_target_stats" }] };
-        creature.markedDamage += 3;
+        creature.markedDamage += absorbDamage(state, "creature", creature.instanceId, 3);
         const events = [{ type: "lightning_bolt_damage_to_creature", casterId, targetInstanceId: creature.instanceId, amount: 3, markedDamage: creature.markedDamage }];
         if (toughness <= 0) {
           context.zoneManager.move(creature.instanceId, "graveyard");

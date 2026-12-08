@@ -9,11 +9,9 @@ export function isWall(definition) {
   return isCreature(definition) && /\bWall\b/i.test(definition.type ?? "");
 }
 
-const countLands = (ctx, playerId, type) => (ctx.state.getPlayer(playerId)?.zones.battlefield ?? []).filter(id => {
-  const card = ctx.state.cards[id];
-  return card && getLandTypes(ctx.cardDatabase.getById(card.cardId)).includes(type);
-}).length;
-const controlled = (ctx, playerId) => (ctx.state.getPlayer(playerId)?.zones.battlefield ?? []).map(id => ctx.state.cards[id]).filter(Boolean);
+const controlled = (ctx, playerId) => Object.values(ctx.state.cards).filter(c => c.zone === "battlefield" && c.controllerId === playerId);
+const countLands = (ctx, playerId, type) => controlled(ctx, playerId).filter(card =>
+  getLandTypes(getEffectiveDefinition(card, ctx.cardDatabase.getById(card.cardId))).includes(type)).length;
 const isAttacking = (instance, ctx) => (ctx.state.combat?.attackers ?? []).includes(instance.instanceId);
 
 // "*/*" creatures. Values are transcribed from the printed Alpha text.
@@ -70,6 +68,7 @@ function staticBonus(instance, definition, ctx) {
  * @param ctx optional { state, cardDatabase }; without it only printed numbers and modifiers apply.
  */
 export function getEffectiveStats(instance, definition, ctx = null) {
+  definition = getEffectiveDefinition(instance, definition, ctx);
   if (!instance || !definition || !isCreature(definition)) return null;
   let power = Number(definition.power);
   let toughness = Number(definition.toughness);
@@ -91,6 +90,7 @@ export function hasAbility(definition, ability) {
   );
 }
 
+const manaValueOf = (cost = "") => [...String(cost).matchAll(/\{(\d+|[WUBRGC])\}/g)].reduce((n, m) => n + (Number(m[1]) || 1), 0);
 const lower = value => String(value).trim().toLocaleLowerCase("en");
 
 /**
@@ -101,10 +101,36 @@ const lower = value => String(value).trim().toLocaleLowerCase("en");
  * Modifiers are applied in the order they were created. With no such modifier
  * the original definition object is returned unchanged.
  */
-export function getEffectiveDefinition(instance, definition) {
+// "All X in play gain ..." lords, transcribed from the printed Alpha text.
+const LORD_GRANTS = Object.freeze([
+  { id: "LEA-062", test: d => /\bMerfolk\b/i.test(d.type ?? ""), abilities: ["Islandwalk"] },  // Lord of Atlantis
+  { id: "LEA-154", test: d => /\bGoblin\b/i.test(d.type ?? ""), abilities: ["Mountainwalk"] }, // Goblin King
+  { id: "LEA-137", test: d => /\bZombie\b/i.test(d.type ?? ""), abilities: ["Swampwalk"] }     // Zombie Master (regeneration not implemented)
+]);
+// Living Lands / Kormus Bell: all Forests / Swamps in play are 1/1 creatures.
+const LAND_ANIMATORS = Object.freeze({ "LEA-209": "Forest", "LEA-256": "Swamp" });
+
+function contextualDefinition(instance, definition, ctx) {
+  if (!ctx?.state || !definition || !instance) return definition;
+  const field = Object.values(ctx.state.cards).filter(c => c.zone === "battlefield");
+  let result = definition;
+  const grants = LORD_GRANTS.filter(l => field.some(c => c.cardId === l.id) && l.test(definition) && instance.zone === "battlefield")
+    .flatMap(l => l.abilities);
+  if (grants.length) result = { ...result, abilities: [...new Set([...(result.abilities ?? []), ...grants])] };
+  if (/\bLand\b/i.test(definition.type ?? "") && instance.zone === "battlefield") {
+    const base = getLandTypes(definition);
+    if (field.some(c => LAND_ANIMATORS[c.cardId] && base.includes(LAND_ANIMATORS[c.cardId]))) {
+      result = { ...result, type: `${definition.type} Creature`, power: "1", toughness: "1" };
+    }
+  }
+  return result;
+}
+
+export function getEffectiveDefinition(instance, definition, ctx = null) {
   if (!definition) return definition;
+  definition = contextualDefinition(instance, definition, ctx);
   const modifiers = instance?.modifiers ?? [];
-  if (!modifiers.some(m => m.grantAbilities || m.removeAbilities || m.protectionFrom || m.blockRestriction)) return definition;
+  if (!modifiers.some(m => m.grantAbilities || m.removeAbilities || m.protectionFrom || m.blockRestriction || m.animate || m.setColor || m.setLandType)) return definition;
   let abilities = [...(definition.abilities ?? [])];
   const extraProtection = [];
   const blockRestrictions = [];
@@ -118,7 +144,16 @@ export function getEffectiveDefinition(instance, definition) {
     extraProtection.push(...(modifier.protectionFrom ?? []));
     if (modifier.blockRestriction) blockRestrictions.push(modifier.blockRestriction);
   }
-  return { ...definition, abilities, extraProtection, blockRestrictions };
+  const animated = modifiers.some(m => m.animate)
+    ? (() => {
+        const fixed = modifiers.find(m => m.animateStats)?.animateStats;
+        const value = String(manaValueOf(definition.manaCost));
+        return { type: "Artifact Creature — Animated", power: String(fixed?.power ?? value), toughness: String(fixed?.toughness ?? value) };
+      })() : {};
+  const recolor = [...modifiers].reverse().find(m => m.setColor);
+  const landOverride = [...modifiers].reverse().find(m => m.setLandType)?.setLandType;
+  return { ...definition, ...animated, ...(recolor ? { color: [...recolor.setColor] } : {}),
+    ...(landOverride && /\bLand\b/i.test(definition.type ?? "") ? { landTypeOverride: landOverride, type: `Basic Land \u2014 ${landOverride}` } : {}), abilities, extraProtection, blockRestrictions };
 }
 
 // The imported LEA ability field only says "Protection" and omits its quality.
@@ -149,6 +184,7 @@ const DUAL_LAND_TYPES = Object.freeze({
 /** Basic land types of a Land definition (basic lands and the Alpha dual lands). */
 export function getLandTypes(definition) {
   if (!/\bLand\b/i.test(definition?.type ?? "")) return [];
+  if (definition.landTypeOverride) return [definition.landTypeOverride];
   if (DUAL_LAND_TYPES[definition.name]) return [...DUAL_LAND_TYPES[definition.name]];
   return BASIC_LAND_TYPES.includes(definition.name) ? [definition.name] : [];
 }
@@ -174,6 +210,7 @@ export function canBlockCreature(blockerDefinition, attackerDefinition, context 
   if (blockerDefinition.id === "LEA-159" && Number(context.attackerPower) > 1) return false; // Ironclaw Orcs
   if (attackerDefinition.id === "LEA-255" && isWall(blockerDefinition)) return false;       // Juggernaut
   for (const restriction of attackerDefinition.blockRestrictions ?? []) {
+    if (restriction === "unblockable") return false;
     if (restriction === "walls_only" && !isWall(blockerDefinition)) return false;
     if (restriction === "artifact_or_black" &&
         !(/\bArtifact\b/i.test(blockerDefinition.type ?? "") || (blockerDefinition.color ?? []).includes("B"))) return false;
