@@ -864,4 +864,49 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
     expect(state.preventionShields.some(s => s.type === "redirect")).toBe(true);
   });
+
+  it("The Hive crea una Giant Wasp che sparisce quando muore", () => {
+    const { state, zones, controller, field } = setup();
+    const hive = field("The Hive", "p1");
+    const act = controller.getLegalActions("p1").find(a => a.instanceId === hive.instanceId);
+    expect(act).toBeTruthy();
+    controller.dispatch("p1", act);
+    for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
+    const wasp = Object.values(state.cards).find(c => c.cardId === "TOKEN-WASP");
+    expect(wasp?.zone).toBe("battlefield");
+    zones.move(wasp.instanceId, "graveyard");
+    expect(Object.values(state.cards).some(c => c.cardId === "TOKEN-WASP")).toBe(false);
+  });
+  it("Demonic Attorney e Darkpact: carte in ante e scambio", () => {
+    const { state, zones, hand, cast } = setup();
+    for (const p of ["p1", "p2"]) for (let i = 0; i < 3; i++) zones.createInstance(id("Forest"), p, "library");
+    cast(hand("Demonic Attorney"));
+    expect(state.ante.length).toBe(2);
+    const top = state.getPlayer("p1").zones.library[0];
+    cast(hand("Darkpact"));
+    expect(state.cards[top].zone).toBe("ante");
+  });
+  it("Fork copia un Lightning Bolt in pila (stessi bersagli)", () => {
+    const { state, controller, hand } = setup();
+    state.turn.activePlayerId = "p2"; state.getPlayer("p2").manaPool = { W: 0, U: 0, B: 0, R: 5, G: 0, C: 0 };
+    const bolt = hand("Lightning Bolt", "p2"); const fork = hand("Fork", "p1");
+    controller.dispatch("p2", controller.getLegalActions("p2").find(a => a.instanceId === bolt.instanceId && a.target?.playerId === "p1"));
+    const f = controller.getLegalActions("p1").find(a => a.instanceId === fork.instanceId);
+    expect(f, "Fork lanciabile in risposta").toBeTruthy();
+    controller.dispatch("p1", f);
+    for (let i = 0; i < 8 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
+    expect(state.getPlayer("p1").life).toBe(14);
+  });
+  it("Banding: attaccanti in banda bloccati insieme, danno assegnato dall'attaccante", () => {
+    const { state, controller, field } = setup();
+    const hero = field("Benalish Hero", "p1"); const wolves = field("Timber Wolves", "p1"); const giant = field("Hill Giant", "p2");
+    state.turn.phase = "declare_blockers"; state.combat.attackers.push(hero.instanceId, wolves.instanceId);
+    state.combat.blockers[hero.instanceId] = [giant.instanceId];
+    controller.priorityManager.openWindow("after_blockers", "p1");
+    controller.dispatch("p1", { type: "pass_priority" }); controller.dispatch("p2", { type: "pass_priority" });
+    const dead = [hero, wolves].filter(c => c.zone === "graveyard").length;
+    expect(dead).toBe(0 + (wolves.zone === "graveyard" ? 1 : 0) + (hero.zone === "graveyard" ? 1 : 0));
+    // Timber Wolves (1/1) e Benalish Hero (1/1): i 3 danni del Gigante colpiscono un solo membro della banda
+    expect(dead).toBe(1);
+  });
 });

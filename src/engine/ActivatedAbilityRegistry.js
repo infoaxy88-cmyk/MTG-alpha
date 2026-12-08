@@ -7,7 +7,7 @@ export class ActivatedAbilityRegistry {
       throw new TypeError("Registrazione abilità attivata non valida.");
     }
     const effect = definition.effect;
-    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice", "pump_creature", "counter_spell_of_color", "destroy_wall", "destroy_color_permanent", "prevent_one_damage", "draw_card", "grant_temp_modifier", "pestilence_pulse", "untap_permanent", "prevent_life_loss", "destroy_land", "set_land_type", "extra_turn", "reveal_hand", "redirect_damage"].includes(effect.type)) {
+    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice", "pump_creature", "counter_spell_of_color", "destroy_wall", "destroy_color_permanent", "prevent_one_damage", "draw_card", "grant_temp_modifier", "pestilence_pulse", "untap_permanent", "prevent_life_loss", "destroy_land", "set_land_type", "extra_turn", "reveal_hand", "redirect_damage", "create_token", "grant_banding"].includes(effect.type)) {
       throw new Error("Effetto di abilità attivata non supportato.");
     }
     if (effect.type === "add_mana") {
@@ -159,6 +159,10 @@ export function createAlphaManaAbilityRegistry() {
   registry.register("LEA-245", "look_hand", { cost: {}, effect: { type: "reveal_hand" }, targeting: null, label: "Glasses of Urza: guarda la mano avversaria" });
   registry.register("LEA-252", "redirect_damage", { cost: { mana: "{1}" }, effect: { type: "redirect_damage" }, targeting: "any_creature",
     label: "Jade Monolith: il danno alla creatura va a te (fino a fine turno)" });
+  registry.register("LEA-272", "make_wasp", { cost: { mana: "{5}" }, effect: { type: "create_token", tokenId: "TOKEN-WASP" }, targeting: null,
+    label: "The Hive: crea una Giant Wasp 1/1 volante" });
+  registry.register("LEA-246", "give_banding", { cost: { mana: "{1}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Banding"] } },
+    targeting: "any_creature", label: "Helm of Chatzuk: una creatura ottiene il banding fino a fine turno" });
   registry.register("LEA-117", "force_attack", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { mustAttack: true } },
     targeting: "non_wall_creature", label: "Nettling Imp: la creatura deve attaccare (altrimenti muore a fine turno)" });
   registry.register("LEA-153", "fly_self", { cost: { mana: "{R}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] } },

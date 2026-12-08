@@ -358,6 +358,8 @@ export class LegalActionGenerator {
         if (seen.has(cardId2)) return false; seen.add(cardId2); return true;
       }).map(id => ({ kind: "library_card", instanceId: id, label: this.cardDatabase.getById(this.state.cards[id].cardId)?.name }));
     }
+    if (spec === "instant_or_sorcery_spell") return (this.state.priority?.stack ?? []).filter(item => ["instant_spell", "sorcery_spell"].includes(item.kind))
+      .map(item => ({ kind: "spell", stackItemId: item.id, label: `magia ${this.cardDatabase.getById(item.payload.cardId)?.name ?? item.payload.cardId}` }));
     if (spec === "blocking_creature") {
       const blocking = new Set(Object.values(this.state.combat.blockers).flatMap(v => Array.isArray(v) ? v : v ? [v] : []));
       return [...blocking].filter(id => this.state.cards[id]?.zone === "battlefield")

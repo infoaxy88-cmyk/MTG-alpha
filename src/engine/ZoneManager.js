@@ -37,7 +37,19 @@ export class ZoneManager {
     return this.state.cards[instanceId];
   }
 
-  move(instanceId, destination, { controllerId } = {}) {
+  move(instanceId, destination, options = {}) {
+    const result = this.#moveCore(instanceId, destination, options);
+    const instance = this.state.cards[instanceId];
+    // Tokens and spell copies cease to exist when they leave the battlefield / finish resolving.
+    if (instance?.ephemeral && destination !== "battlefield" && destination !== "hand") {
+      const owner = this.state.getPlayer(instance.ownerId);
+      if (owner?.zones[destination]) owner.zones[destination] = owner.zones[destination].filter(id => id !== instanceId);
+      delete this.state.cards[instanceId];
+    }
+    return result;
+  }
+
+  #moveCore(instanceId, destination, { controllerId } = {}) {
     this.#assertZone(destination);
     const instance = this.state.cards[instanceId];
     if (!instance) throw new Error(`Istanza sconosciuta: ${instanceId}`);

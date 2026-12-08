@@ -200,6 +200,25 @@ const X_SPELLS = {
       else if (target.mode === "reverse") player.zones.library.splice(0, top.length, ...top.reverse());
       ctx.state.revealedLibrary = { viewerId: ctx.casterId, playerId: player.id, cards: names };
       return [{ type: "natural_selection", casterId: ctx.casterId, playerId: player.id, cards: names, mode: target.mode }]; } },
+  "LEA-152": { name: "Fork", targeting: "instant_or_sorcery_spell", note: "La copia mantiene gli stessi bersagli dell'originale (la scelta di nuovi bersagli non è implementata).",
+    resolve: (ctx, [target]) => {
+      const p = ctx.state.priority;
+      const original = target?.kind === "spell" && p.stack.find(i => i.id === target.stackItemId && ["instant_spell", "sorcery_spell"].includes(i.kind));
+      if (!original) return fizzle(ctx.card);
+      const copy = ctx.zoneManager.createInstance(original.payload.cardId, ctx.casterId, "hand"); copy.ephemeral = true;
+      p.stack.push({ id: `stack-${p.nextStackId++}`, controllerId: ctx.casterId, kind: original.kind,
+        payload: { ...structuredClone(original.payload), instanceId: copy.instanceId, casterId: ctx.casterId } });
+      return [{ type: "spell_copied", casterId: ctx.casterId, cardId: original.payload.cardId, instanceId: copy.instanceId }]; } },
+  "LEA-102": { name: "Demonic Attorney", targeting: "none", note: "L'avversario non cede mai; ogni giocatore mette in ante la prima carta del mazzo. Le carte in ante non vengono assegnate a fine partita.",
+    resolve: ctx => ctx.state.players.flatMap(pl => { const id = pl.zones.library.shift(); if (!id) return [];
+      ctx.state.cards[id].zone = "ante"; (ctx.state.ante ??= []).push(id); return [{ type: "ante_added", playerId: pl.id, instanceId: id }]; }) },
+  "LEA-099": { name: "Darkpact", targeting: "none", note: "Scambia, senza guardare, la prima carta del tuo mazzo con una carta in ante (si sceglie quella dell'avversario se presente, altrimenti la prima). Senza carte in ante non ha effetto.",
+    resolve: ctx => { const caster = ctx.state.getPlayer(ctx.casterId); const topId = caster.zones.library[0]; const ante = ctx.state.ante ?? [];
+      if (!topId || !ante.length) return fizzle(ctx.card);
+      const anteId = ante.find(id => ctx.state.cards[id].ownerId !== ctx.casterId) ?? ante[0];
+      ante[ante.indexOf(anteId)] = topId; ctx.state.cards[topId].zone = "ante";
+      caster.zones.library[0] = anteId; ctx.state.cards[anteId].zone = "library"; ctx.state.cards[anteId].ownerId = ctx.casterId;
+      return [{ type: "ante_swapped", casterId: ctx.casterId, anteInstanceId: anteId, libraryInstanceId: topId }]; } },
   "LEA-146": { name: "Earthquake", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => !d.abilities?.some(a => /^flying$/i.test(a)), "earthquake") },
   "LEA-200": { name: "Hurricane", targeting: "none", x: {}, resolve: ctx => eachPlayerAndCreature(ctx, ctx.x, d => d.abilities?.some(a => /^flying$/i.test(a)), "hurricane") },
   "LEA-088": { name: "Volcanic Eruption", targeting: "none", x: {}, note: "Le X Montagne distrutte sono scelte automaticamente: prima quelle dell'avversario.", resolve: ctx => {
@@ -494,7 +513,7 @@ export const ALPHA_SPELLS = Object.freeze({
 });
 
 export const TARGETING = Object.freeze(["none", "creature", "own_creature", "player_or_creature", "land", "artifact",
-  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "any_permanent", "own_graveyard_creature", "own_graveyard_card", "blocking_creature", "player_mode"]);
+  "artifact_or_enchantment", "wall", "tappable", "player", "spell", "library_card", "any_permanent", "own_graveyard_creature", "own_graveyard_card", "blocking_creature", "player_mode", "instant_or_sorcery_spell"]);
 
 export function getCatalogSpell(cardId) { return ALPHA_SPELLS[cardId] ?? null; }
 

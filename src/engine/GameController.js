@@ -243,6 +243,11 @@ export class GameController {
         else addAbsorbShield(this.state, "creature", target.instanceId, 1);
         return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, effect: "prevent_one_damage", target }];
       }
+      if (ability.effect.type === "create_token") {
+        const token = this.zoneManager.createInstance(ability.effect.tokenId, controllerId, "battlefield");
+        token.ephemeral = true; token.enteredBattlefieldTurn = this.state.turn.number; token.summoningSick = true;
+        return [{ type: "token_created", controllerId, instanceId: token.instanceId, cardId: token.cardId }];
+      }
       if (ability.effect.type === "redirect_damage") {
         this.state.preventionShields.push({ id: `redirect-${this.state.preventionShields.length + 1}`, type: "redirect", targetKind: "creature",
           targetId: target.instanceId, toPlayerId: controllerId, turn: this.state.turn.number, consumed: false });
@@ -960,6 +965,22 @@ export class GameController {
       return { attackerId, blockerIds: Array.isArray(assigned) ? [...assigned] : assigned ? [assigned] : [] };
     });
 
+    // Banding (attackers): banded attackers are blocked together and the attacking player assigns the blockers' damage among them.
+    const bandBlockerTarget = new Map();
+    const ctxStats = { state: this.state, cardDatabase: this.cardDatabase };
+    const bandAttackers = pairs.filter(p => { const c = this.state.cards[p.attackerId]; return c && hasAbility(this.#effective(c), "Banding"); });
+    if (bandAttackers.length > 1 && bandAttackers.some(p => p.blockerIds.length)) {
+      const union = [...new Set(bandAttackers.flatMap(p => p.blockerIds))];
+      for (const p of bandAttackers) p.blockerIds = [...union];
+      const remain = new Map(bandAttackers.map(p => { const c = this.state.cards[p.attackerId]; return [p.attackerId, (getEffectiveStats(c, this.#effective(c), ctxStats)?.toughness ?? 0) - c.markedDamage]; }));
+      for (const b of union) {
+        const bc = this.state.cards[b]; const power = bc ? (getEffectiveStats(bc, this.#effective(bc), ctxStats)?.power ?? 0) : 0;
+        const best = [...remain.entries()].sort((x, y) => y[1] - x[1])[0][0];
+        bandBlockerTarget.set(b, best); remain.set(best, remain.get(best) - power);
+      }
+    }
+    const bandSkip = (blocker, pair) => bandBlockerTarget.has(blocker.instance.instanceId) && bandBlockerTarget.get(blocker.instance.instanceId) !== pair.attackerId;
+
     // Damage assignment follows the order in which blockers were declared.
     // In the absence of a dedicated ordering UI this is a deterministic rule.
     const assignAttackerDamage = (attacker, blockerIds, amount) => {
@@ -970,6 +991,9 @@ export class GameController {
           applyDamage(attacker, { kind: "player", playerId: defendingPlayerId }, remaining);
         }
         return;
+      }
+      if (liveBlockers.some(b => hasAbility(b.definition, "Banding"))) { // Banding (blockers): the defending player assigns the attacker's damage
+        liveBlockers.sort((x, y) => (y.stats.toughness - y.instance.markedDamage) - (x.stats.toughness - x.instance.markedDamage));
       }
       let lastDamagedBlocker = liveBlockers[liveBlockers.length - 1];
       for (const blocker of liveBlockers) {
@@ -1013,7 +1037,7 @@ export class GameController {
       } else {
         if (attackerFirst) firstStrikeDamage.push({ source: attacker, assignTo: pair.blockerIds, amount: Math.max(0, attacker.stats.power) });
         for (const blocker of blockers) {
-          if (hasAbility(blocker.definition, "First strike")) {
+          if (hasAbility(blocker.definition, "First strike") && !bandSkip(blocker, pair)) {
             firstStrikeDamage.push({ source: blocker, target: { kind: "creature", instanceId: pair.attackerId }, amount: Math.max(0, blocker.stats.power) });
           }
         }
@@ -1035,7 +1059,7 @@ export class GameController {
         continue;
       }
       for (const blocker of blockers) {
-        if (!hasAbility(blocker.definition, "First strike") && attacker) {
+        if (!hasAbility(blocker.definition, "First strike") && attacker && !bandSkip(blocker, pair)) {
           let power = Math.max(0, blocker.stats.power);
           if (blocker.instance.cardId === "LEA-179" || (blocker.instance.modifiers ?? []).some(m => m.blocksAll)) { // Two-Headed Giant divides its damage between the attackers it blocks
             const mine = pairs.filter(p => p.blockerIds.includes(blocker.instance.instanceId)).map(p => p.attackerId);
