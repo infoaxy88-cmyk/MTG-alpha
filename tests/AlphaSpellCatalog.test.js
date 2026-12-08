@@ -841,4 +841,27 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     controller.dispatch("p2", acts.find(a => a.type === "declare_blocker" && a.attackerInstanceId === a2.instanceId));
     expect(controller.getLegalActions("p2").some(a => a.type === "finish_blockers")).toBe(true);
   });
+
+  it("Rock Hydra entra con X teste e perde una testa per ogni danno", async () => {
+    const { state, zones, controller, hand, cast } = setup();
+    const { getEffectiveStats } = await import("../src/engine/CombatStats.js");
+    const hydra = hand("Rock Hydra");
+    cast(hydra, a => a.x === 3);
+    expect(hydra.zone).toBe("battlefield");
+    expect(getEffectiveStats(hydra, db.getById(hydra.cardId), { state, cardDatabase: db }).power).toBe(3);
+    hydra.markedDamage = 2;
+    const turns = new TurnManager(state, { zoneManager: zones, cardDatabase: db, manaManager: new ManaManager(state) });
+    state.turn.phase = "discard"; state.turn.phaseIndex = state.phaseSequence.indexOf("discard");
+    turns.advancePhase?.();
+    expect(getEffectiveStats(hydra, db.getById(hydra.cardId), { state, cardDatabase: db })?.power).toBe(1);
+  });
+  it("Jade Monolith: il danno alla creatura va al controllore", () => {
+    const { state, controller, field } = setup();
+    const monolith = field("Jade Monolith", "p1"); const bears = field("Grizzly Bears", "p2");
+    const act = controller.getLegalActions("p1").find(a => a.instanceId === monolith.instanceId && a.target?.instanceId === bears.instanceId);
+    expect(act).toBeTruthy();
+    controller.dispatch("p1", act);
+    for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
+    expect(state.preventionShields.some(s => s.type === "redirect")).toBe(true);
+  });
 });
