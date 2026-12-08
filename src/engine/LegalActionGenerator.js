@@ -195,6 +195,11 @@ export class LegalActionGenerator {
       const source = this.state.cards[sourceInstanceId];
       return source?.zone === "battlefield" ? [{ kind: "creature", instanceId: sourceInstanceId, label: this.cardDatabase.getById(source.cardId)?.name }] : [];
     }
+    if (ability.targeting === "non_swamp_land") {
+      return this.#catalogTargets("land", sourceCardId, this.state.cards[sourceInstanceId]?.controllerId)
+        .filter(t => t.instanceId !== undefined &&
+          !getLandTypes(this.#effective(this.state.cards[t.instanceId])).includes("Swamp"));
+    }
     if (ability.targeting === "non_wall_creature") {
       return this.#getCreatureTargets(sourceCardId).filter(t => !/\bWall\b/i.test(this.#effective(this.state.cards[t.instanceId])?.type ?? ""));
     }
@@ -297,7 +302,10 @@ export class LegalActionGenerator {
       return this.#catalogTargets("land", cardId, playerId).flatMap(t => ["Plains", "Island", "Swamp", "Mountain", "Forest"]
         .map(landType => ({ ...t, landType, label: `${t.label} → ${landType}` })));
     }
-    if (kind === "land" || kind === "artifact" || kind === "enchantment") return this.#catalogTargets(kind, cardId, playerId).filter(t => t.instanceId !== undefined);
+    if (kind === "land" || kind === "artifact" || kind === "enchantment") {
+      return this.#catalogTargets(kind, cardId, playerId).filter(t => t.instanceId !== undefined &&
+        !(kind === "land" && Object.values(this.state.cards).some(c => c.zone === "battlefield" && c.cardId === "LEA-014" && c.attachedToInstanceId === t.instanceId))); // Consecrate Land: no further enchanting
+    }
     if (kind === "graveyard_creature") {
       return this.state.players.flatMap(p => p.zones.graveyard).filter(id => isCreature(this.cardDatabase.getById(this.state.cards[id]?.cardId)))
         .map(id => ({ kind: "graveyard_card", instanceId: id, label: this.cardDatabase.getById(this.state.cards[id].cardId)?.name }));
@@ -397,6 +405,22 @@ export class LegalActionGenerator {
   }
 
   getLegalActions(playerId) {
+    const actions = this.#baseLegalActions(playerId);
+    // Nether Shadow (LEA-116): back from the graveyard during upkeep if >= 3 creatures are above it.
+    if (this.state.status === "in_progress" && this.state.turn.phase === "upkeep" && playerId === this.state.turn.activePlayerId && !this.state.pendingUpkeep?.length) {
+      const grave = this.state.getPlayer(playerId).zones.graveyard;
+      grave.forEach((instanceId, index) => {
+        if (this.state.cards[instanceId]?.cardId !== "LEA-116") return;
+        const above = grave.slice(index + 1).filter(id => isCreature(this.cardDatabase.getById(this.state.cards[id]?.cardId))).length;
+        if (above >= 3 && this.manaManager.canPay(playerId, "{B}{B}")) {
+          actions.push({ id: `return_nether_shadow:${instanceId}`, type: "return_nether_shadow", playerId, instanceId, manaCost: "{B}{B}", label: "Nether Shadow: torna in gioco ({B}{B})" });
+        }
+      });
+    }
+    return actions;
+  }
+
+  #baseLegalActions(playerId) {
     const player = this.state.getPlayer(playerId);
     const defendingPlayerId = this.state.getOpponent(this.state.turn.activePlayerId)?.id;
     const isBlocker = this.state.turn.phase === "declare_blockers" && playerId === defendingPlayerId;
@@ -474,7 +498,9 @@ export class LegalActionGenerator {
     }
     if (phase === "declare_blockers") {
       const opponent = player; // playerId is the defending player in this phase
-      const usedBlockers = new Set(Object.values(this.state.combat.blockers).flatMap(value => Array.isArray(value) ? value : value ? [value] : []));
+      const blockCounts = {};
+      for (const value of Object.values(this.state.combat.blockers)) for (const id of (Array.isArray(value) ? value : value ? [value] : [])) blockCounts[id] = (blockCounts[id] ?? 0) + 1;
+      const usedBlockers = new Set(Object.keys(blockCounts).filter(id => blockCounts[id] >= (this.state.cards[id]?.cardId === "LEA-179" ? 2 : 1))); // Two-Headed Giant blocks two
       for (const attackerId of this.state.combat.attackers) {
         for (const blockerId of this.#controlled(opponent.id)) {
           const blocker = this.state.cards[blockerId];
@@ -482,7 +508,7 @@ export class LegalActionGenerator {
           const attacker = this.state.cards[attackerId];
           const attackerDefinition = this.#effective(attacker);
           if (definition && canBlockCreature(definition, attackerDefinition, { defenderLandTypes: this.#landTypesOf(playerId),
-            attackerPower: getEffectiveStats(attacker, attackerDefinition, { state: this.state, cardDatabase: this.cardDatabase })?.power }) && !blocker.tapped && !usedBlockers.has(blockerId)) {
+            attackerPower: getEffectiveStats(attacker, attackerDefinition, { state: this.state, cardDatabase: this.cardDatabase })?.power }) && !blocker.tapped && !usedBlockers.has(blockerId) && !(this.state.combat.blockers[attackerId] ?? []).includes?.(blockerId)) {
             actions.push({ id: `block:${attackerId}:${blockerId}`, type: "declare_blocker", playerId,
               attackerInstanceId: attackerId, blockerInstanceId: blockerId,
               label: `Blocca ${attackerId} con ${definition.name}` });

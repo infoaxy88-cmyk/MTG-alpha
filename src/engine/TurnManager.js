@@ -198,6 +198,20 @@ export class TurnManager {
         events.push({ type: "aura_upkeep_damage", auraInstanceId: aura.instanceId, cardId: aura.cardId, playerId, amount: damage, remainingLife: player.life });
         if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(playerId).id; events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId }); }
       }
+      for (const aura of Object.values(this.state.cards)) { // Farmstead / Power Leak
+        if (aura.zone !== "battlefield" || !aura.attachedToInstanceId) continue;
+        const def = getAlphaAuraDefinition(aura.cardId); const host = this.state.cards[aura.attachedToInstanceId];
+        if (!host || host.controllerId !== playerId || this.state.status !== "in_progress") continue;
+        if (def?.upkeepPayLife && this.manaManager?.pay(playerId, def.upkeepPayLife.cost).paid) {
+          player.life += def.upkeepPayLife.life; events.push({ type: "farmstead_life", playerId, amount: def.upkeepPayLife.life });
+        }
+        if (def?.upkeepTax) {
+          let unpaid = def.upkeepTax;
+          for (const color of ["C", "W", "U", "B", "R", "G"]) { const take = Math.min(unpaid, player.manaPool[color] ?? 0); player.manaPool[color] -= take; unpaid -= take; }
+          if (unpaid > 0) { player.life -= unpaid; events.push({ type: "power_leak_damage", playerId, amount: unpaid, remainingLife: player.life });
+            if (player.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(playerId).id; events.push({ type: "player_lost", playerId, winnerId: this.state.winnerId }); } }
+        }
+      }
       const battlefield = Object.values(this.state.cards).filter(instance => instance.zone === "battlefield");
       for (const instance of battlefield) {
         const trigger = this.upkeepRegistry.get(instance.cardId);
