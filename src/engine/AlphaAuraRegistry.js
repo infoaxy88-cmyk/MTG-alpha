@@ -32,6 +32,7 @@ const KEYWORD_AURAS = Object.fromEntries([
   ["LEA-014", Object.freeze({ cardId: "LEA-014", name: "Consecrate Land", enchant: "land", staticModifier: null, sourceText: "All other enchantments on the land are destroyed; it cannot be enchanted again." })],
   ["LEA-019", Object.freeze({ cardId: "LEA-019", name: "Farmstead", enchant: "land", staticModifier: null, upkeepPayLife: { cost: "{W}{W}", life: 1 }, sourceText: "Controller gains 1 life each upkeep if {W}{W} is spent (paid automatically)." })],
   ["LEA-071", Object.freeze({ cardId: "LEA-071", name: "Power Leak", enchant: "enchantment", staticModifier: null, upkeepTax: 2, sourceText: "Target enchantment costs 2 extra each upkeep; 1 damage per unpaid mana." })],
+  ["LEA-204", Object.freeze({ cardId: "LEA-204", name: "Kudzu", enchant: "land", staticModifier: null, sourceText: "When the land is tapped it is destroyed; Kudzu moves to another land of its controller (auto-chosen)." })],
   keyword("LEA-211", "Lure", {}, "All creatures able to block target creature must do so."),
   ["LEA-057", Object.freeze({ cardId: "LEA-057", name: "Feedback", enchant: "enchantment", staticModifier: null, upkeepDamage: 1,
     sourceText: "Feedback does 1 damage to controller of target enchantment during each upkeep." })],

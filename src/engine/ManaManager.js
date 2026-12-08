@@ -45,6 +45,10 @@ export class ManaManager {
     const player = this.#player(playerId);
     const parsed = parseManaCost(cost, options);
     const pool = { ...player.manaPool };
+    if (this.#hasSunglasses(playerId) && parsed.colored.R > pool.R) { // Sunglasses of Urza: white counts as red
+      const shift = Math.min(parsed.colored.R - pool.R, pool.W - parsed.colored.W > 0 ? pool.W - parsed.colored.W : 0);
+      pool.W -= shift; pool.R += shift;
+    }
 
     for (const color of COLORS) {
       if (pool[color] < parsed.colored[color]) return false;
@@ -62,6 +66,10 @@ export class ManaManager {
       return { paid: false, manaPool: { ...player.manaPool } };
     }
 
+    if (this.#hasSunglasses(playerId) && parsed.colored.R > player.manaPool.R) {
+      const shift = Math.min(parsed.colored.R - player.manaPool.R, Math.max(0, player.manaPool.W - parsed.colored.W));
+      player.manaPool.W -= shift; player.manaPool.R += shift;
+    }
     for (const color of COLORS) {
       player.manaPool[color] -= parsed.colored[color];
     }
@@ -87,6 +95,10 @@ export class ManaManager {
     this.state.addLog({ type: "mana_pool_emptied", playerId, emptied, total });
     // No mana-burn life loss is applied until the historical rule is confirmed.
     return { emptied, total };
+  }
+
+  #hasSunglasses(playerId) {
+    return Object.values(this.state.cards).some(c => c.zone === "battlefield" && c.cardId === "LEA-271" && c.controllerId === playerId);
   }
 
   #player(playerId) {

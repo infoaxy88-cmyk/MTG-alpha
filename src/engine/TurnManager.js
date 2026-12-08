@@ -145,7 +145,7 @@ export class TurnManager {
       for (const instance of battlefield) {
         if (instance.controllerId !== playerId || !instance.tapped) continue;
         const paralyzed = battlefield.some(a => a.cardId === "LEA-119" && a.attachedToInstanceId === instance.instanceId);
-        const skipsItsUntap = paralyzed || this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_untap") ||
+        const skipsItsUntap = paralyzed || instance.cardId === "LEA-274" || this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_untap") ||
           this.upkeepRegistry.hasStaticEffect(instance.cardId, "skip_all_untap");
         const meekstoneActive = battlefield.some(source =>
           source.zone === "battlefield" && this.upkeepRegistry.hasStaticEffect(source.cardId, "skip_untap_power_greater_than_2"));
@@ -271,8 +271,10 @@ export class TurnManager {
         events.push({ type: reason === "normal" ? "card_drawn" : "extra_card_drawn", playerId, instanceId: topId, reason });
         return true;
       };
-      if (drawOne("normal")) {
-        const mines = Object.values(this.state.cards).filter(instance => instance.zone === "battlefield" &&
+      const declined = this.state.declineDraw?.playerId === playerId && this.state.declineDraw.turn === this.state.turn.number; // Island Sanctuary
+      if (declined) events.push({ type: "draw_declined_island_sanctuary", playerId });
+      if (declined || drawOne("normal")) {
+        const mines = declined ? [] : Object.values(this.state.cards).filter(instance => instance.zone === "battlefield" &&
           this.upkeepRegistry.get(instance.cardId)?.scope === "each_player_draw" &&
           this.upkeepRegistry.get(instance.cardId)?.effect?.type === "draw_extra_card" &&
           (!this.upkeepRegistry.get(instance.cardId)?.effect?.requiresUntappedSource || !instance.tapped));
