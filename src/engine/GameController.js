@@ -70,6 +70,7 @@ export class GameController {
       }
       if (cardId === "LEA-236") { moved.modifiers = [{ power: 7, duration: "permanent", clockworkCounters: true }]; } // seven +1/+0 counters
       if (cardId === "LEA-266") moved.tapped = true; // Nevinyrral's Disk enters tapped.
+      if (cardId === "LEA-274") moved.tapped = true; // Time Vault begins tapped
       if (cardId === "LEA-053" && target?.kind === "permanent") { // Copy Artifact: acts as a duplicate of the chosen artifact
         const model = this.state.cards[target.instanceId];
         if (model?.zone === "battlefield") { moved.originalCardId = cardId; moved.cardId = model.cardId; }
@@ -241,6 +242,16 @@ export class GameController {
         else addAbsorbShield(this.state, "creature", target.instanceId, 1);
         return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, effect: "prevent_one_damage", target }];
       }
+      if (ability.effect.type === "extra_turn") {
+        this.state.extraTurns.push(controllerId);
+        return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, effect: "extra_turn_granted" }];
+      }
+      if (ability.effect.type === "reveal_hand") {
+        const opponent = this.state.getOpponent(controllerId);
+        const names = opponent.zones.hand.map(id => this.cardDatabase.getById(this.state.cards[id].cardId)?.name);
+        this.state.revealedHand = { viewerId: controllerId, playerId: opponent.id, turn: this.state.turn.number, cards: names };
+        return [{ type: "hand_revealed", viewerId: controllerId, playerId: opponent.id, cards: names }];
+      }
       if (ability.effect.type === "set_land_type") {
         const land = this.state.cards[target.instanceId]; land.modifiers ??= [];
         land.modifiers.push({ setLandType: ability.effect.landType, duration: "permanent", sourceInstanceId });
@@ -326,6 +337,12 @@ export class GameController {
   #onLandTapped(playerId, land, color) {
     const events = [];
     const field = Object.values(this.state.cards).filter(c => c.zone === "battlefield");
+    for (const kudzu of field.filter(c => c.cardId === "LEA-204" && c.attachedToInstanceId === land.instanceId)) {
+      const next = field.find(c => c.instanceId !== land.instanceId && c.controllerId === land.controllerId && /\bLand\b/i.test(this.cardDatabase.getById(c.cardId)?.type ?? ""));
+      if (next) { kudzu.attachedToInstanceId = next.instanceId; events.push({ type: "kudzu_moved", instanceId: kudzu.instanceId, toInstanceId: next.instanceId }); }
+      this.zoneManager.move(land.instanceId, "graveyard");
+      events.push({ type: "kudzu_destroyed_land", instanceId: land.instanceId });
+    }
     for (const card of field) {
       if (card.cardId === "LEA-229" && card.attachedToInstanceId === land.instanceId) {
         this.manaManager.addMana(playerId, "G", 1); events.push({ type: "wild_growth_extra_mana", playerId, color: "G" });
@@ -623,6 +640,22 @@ export class GameController {
       this.state.addLog(event);
       return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
     }
+    if (action.type === "skip_turn_untap_vault") {
+      for (const vault of Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-274" && c.controllerId === playerId)) vault.tapped = false;
+      this.state.declineDraw = { playerId, turn: this.state.turn.number };
+      const start = this.state.turn.number;
+      for (let i = 0; i < 20 && this.state.turn.number === start && this.state.status === "in_progress"; i++) this.turnManager.advancePhase();
+      const event = { type: "turn_skipped_time_vault", playerId };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(this.state.turn.activePlayerId) };
+    }
+    if (action.type === "decline_draw") {
+      this.state.declineDraw = { playerId, turn: this.state.turn.number };
+      this.state.sanctuary = { playerId, throughTurn: this.state.turn.number + 1 };
+      const event = { type: "island_sanctuary_declined_draw", playerId };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    }
     if (action.type === "channel_mana") {
       const channel = this.state.channelTurn;
       if (channel?.turn !== this.state.turn.number || channel.playerId !== playerId) return this.#reject("Channel non è attivo.");
@@ -865,6 +898,8 @@ export class GameController {
     const applyDamage = (source, target, amount) => {
       if (amount <= 0) return;
       if (this.state.fogTurn === this.state.turn.number) return; // Fog: no combat damage this turn
+      if (target.kind === "player" && this.state.sanctuary?.playerId === target.playerId && this.state.turn.number <= this.state.sanctuary.throughTurn &&
+          !hasAbility(source.definition, "Flying") && !hasAbility(source.definition, "Islandwalk")) return; // Island Sanctuary
       if (target.kind === "player") { // Veteran Bodyguard (LEA-041): while untapped, damage from unblocked creatures goes to it instead
         const guard = Object.values(this.state.cards).find(c => c.zone === "battlefield" && c.cardId === "LEA-041" && c.controllerId === target.playerId && !c.tapped);
         if (guard) { target = { kind: "creature", instanceId: guard.instanceId }; events.push({ type: "damage_redirected_to_bodyguard", instanceId: guard.instanceId }); }

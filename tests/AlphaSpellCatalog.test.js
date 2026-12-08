@@ -773,4 +773,42 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     expect(controller.dispatch("p1", act).ok).toBe(true);
     expect(shadow.zone).toBe("battlefield");
   });
+
+  it("Time Vault: parte stappata? no, tappata; l'abilità dà un turno extra", () => {
+    const { state, controller, zones, field } = setup();
+    const vault = field("Time Vault", "p1"); vault.tapped = false;
+    const act = controller.getLegalActions("p1").find(a => a.instanceId === vault.instanceId);
+    expect(act).toBeTruthy();
+    controller.dispatch("p1", act);
+    for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
+    expect(state.extraTurns).toEqual(["p1"]);
+  });
+  it("Sunglasses of Urza: il bianco paga il rosso", () => {
+    const { state, field } = setup();
+    const { ManaManager: MM } = { ManaManager };
+    field("Sunglasses of Urza", "p1");
+    state.getPlayer("p1").manaPool = { W: 2, U: 0, B: 0, R: 0, G: 0, C: 0 };
+    const m = new MM(state);
+    expect(m.canPay("p1", "{R}{R}")).toBe(true);
+    expect(m.pay("p1", "{R}{R}").paid).toBe(true);
+  });
+  it("Kudzu distrugge la terra TAPpata e passa a un'altra terra", () => {
+    const { state, controller, field, hand, cast } = setup();
+    const a = field("Forest", "p1"); const b = field("Forest", "p1"); const kudzu = hand("Kudzu");
+    cast(kudzu, onTarget(a));
+    const tap = controller.getLegalActions("p1").find(x => x.type === "tap_land" && x.instanceId === a.instanceId) ?? controller.getLegalActions("p1").find(x => /tap/.test(x.type) && x.instanceId === a.instanceId);
+    expect(tap).toBeTruthy();
+    controller.dispatch("p1", tap);
+    expect(a.zone).toBe("graveyard");
+    expect(kudzu.attachedToInstanceId).toBe(b.instanceId);
+  });
+  it("Island Sanctuary: rinunciando alla pescata i non-volanti non fanno danno", () => {
+    const { state, controller, field } = setup();
+    field("Island Sanctuary", "p1");
+    state.turn.phase = "upkeep";
+    const act = controller.getLegalActions("p1").find(a => a.type === "decline_draw");
+    expect(act).toBeTruthy();
+    expect(controller.dispatch("p1", act).ok).toBe(true);
+    expect(state.sanctuary.playerId).toBe("p1");
+  });
 });

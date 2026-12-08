@@ -417,6 +417,15 @@ export class LegalActionGenerator {
         }
       });
     }
+    if (this.state.status === "in_progress" && this.state.turn.phase === "upkeep" && playerId === this.state.turn.activePlayerId && !this.state.pendingUpkeep?.length &&
+        this.#controlled(playerId).some(id => this.state.cards[id].cardId === "LEA-025") &&
+        !(this.state.declineDraw?.playerId === playerId && this.state.declineDraw.turn === this.state.turn.number)) {
+      actions.push({ id: "decline_draw", type: "decline_draw", playerId, label: "Island Sanctuary: rinuncia a pescare" });
+    }
+    if (this.state.status === "in_progress" && this.state.turn.phase === "upkeep" && playerId === this.state.turn.activePlayerId && !this.state.pendingUpkeep?.length &&
+        this.#controlled(playerId).some(id => this.state.cards[id].cardId === "LEA-274" && this.state.cards[id].tapped)) {
+      actions.push({ id: "skip_turn_untap_vault", type: "skip_turn_untap_vault", playerId, label: "Time Vault: salta questo turno per stappare" });
+    }
     return actions;
   }
 
