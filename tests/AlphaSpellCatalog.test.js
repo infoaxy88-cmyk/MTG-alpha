@@ -935,13 +935,15 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     const blockers = controller.getLegalActions("p2").filter(a => a.type === "declare_blocker").map(a => a.blockerInstanceId);
     expect(blockers.length).toBe(1);
   });
-  it("Chaos Orb distrugge se stesso e un altro permanente", () => {
+  it("Chaos Orb distrugge se stesso e 2 permanenti casuali dell'avversario", () => {
     const { state, controller, field } = setup();
-    const orb = field("Chaos Orb", "p1"); field("Grizzly Bears", "p2");
+    const orb = field("Chaos Orb", "p1"); const mine = field("Grizzly Bears", "p1");
+    const theirs = [field("Grizzly Bears", "p2"), field("Hill Giant", "p2"), field("Forest", "p2")];
     const act = controller.getLegalActions("p1").find(a => a.instanceId === orb.instanceId);
     expect(act).toBeTruthy();
     controller.dispatch("p1", act);
     for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
-    expect(orb.zone).toBe("graveyard");
+    expect(orb.zone).toBe("graveyard"); expect(mine.zone).toBe("battlefield");
+    expect(theirs.filter(c => c.zone === "graveyard").length).toBe(2);
   });
 });

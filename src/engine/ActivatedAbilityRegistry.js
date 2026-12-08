@@ -164,7 +164,7 @@ export function createAlphaManaAbilityRegistry() {
   registry.register("LEA-246", "give_banding", { cost: { mana: "{1}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Banding"] } },
     targeting: "any_creature", label: "Helm of Chatzuk: una creatura ottiene il banding fino a fine turno" });
   registry.register("LEA-235", "chaos_orb", { cost: { mana: "{1}" }, effect: { type: "chaos_orb" }, targeting: null,
-    label: "Chaos Orb: lancia (distrugge un permanente casuale e se stesso)" });
+    label: "Chaos Orb: lancia (distrugge 2 permanenti casuali avversari e se stesso)" });
   registry.register("LEA-117", "force_attack", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { mustAttack: true } },
     targeting: "non_wall_creature", label: "Nettling Imp: la creatura deve attaccare (altrimenti muore a fine turno)" });
   registry.register("LEA-153", "fly_self", { cost: { mana: "{R}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] } },
