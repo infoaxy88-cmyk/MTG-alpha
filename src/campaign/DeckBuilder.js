@@ -1,3 +1,4 @@
+import { isBannedCard } from "../cards/BannedCards.js";
 export const DECK_SIZE = 40;
 export const MAX_NON_BASIC_COPIES = 4;
 
@@ -47,6 +48,7 @@ export class DeckBuilder {
     for (const id of cards) {
       const card = this.db.getById(id);
       if (!card) return { ok: false, reason: "unknown_card", cardId: id };
+      if (isBannedCard(card)) return { ok: false, reason: "banned", cardId: id };
       const count = (counts.get(id) ?? 0) + 1;
       counts.set(id, count);
       if (count > this.#ownedCount(id)) return { ok: false, reason: "not_owned", cardId: id };
@@ -69,6 +71,7 @@ export class DeckBuilder {
   addCard(cardId) {
     const card = this.db.getById(cardId);
     if (!card) return { ok: false, reason: "unknown_card" };
+    if (isBannedCard(card)) return { ok: false, reason: "banned" };
     if (this.deck.length >= DECK_SIZE) return { ok: false, reason: "deck_full" };
     const count = this.getCount(cardId);
     if (!isBasicLand(card) && count >= MAX_NON_BASIC_COPIES) return { ok: false, reason: "copy_limit" };
