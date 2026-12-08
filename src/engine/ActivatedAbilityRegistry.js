@@ -7,7 +7,7 @@ export class ActivatedAbilityRegistry {
       throw new TypeError("Registrazione abilità attivata non valida.");
     }
     const effect = definition.effect;
-    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice", "pump_creature", "counter_spell_of_color", "destroy_wall", "destroy_color_permanent", "prevent_one_damage", "draw_card", "grant_temp_modifier", "pestilence_pulse", "untap_permanent", "prevent_life_loss", "destroy_land", "set_land_type", "extra_turn", "reveal_hand", "redirect_damage", "create_token", "grant_banding"].includes(effect.type)) {
+    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice", "pump_creature", "counter_spell_of_color", "destroy_wall", "destroy_color_permanent", "prevent_one_damage", "draw_card", "grant_temp_modifier", "pestilence_pulse", "untap_permanent", "prevent_life_loss", "destroy_land", "set_land_type", "extra_turn", "reveal_hand", "redirect_damage", "create_token", "grant_banding", "chaos_orb"].includes(effect.type)) {
       throw new Error("Effetto di abilità attivata non supportato.");
     }
     if (effect.type === "add_mana") {
@@ -163,6 +163,8 @@ export function createAlphaManaAbilityRegistry() {
     label: "The Hive: crea una Giant Wasp 1/1 volante" });
   registry.register("LEA-246", "give_banding", { cost: { mana: "{1}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Banding"] } },
     targeting: "any_creature", label: "Helm of Chatzuk: una creatura ottiene il banding fino a fine turno" });
+  registry.register("LEA-235", "chaos_orb", { cost: { mana: "{1}" }, effect: { type: "chaos_orb" }, targeting: null,
+    label: "Chaos Orb: lancia (distrugge un permanente casuale e se stesso)" });
   registry.register("LEA-117", "force_attack", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { mustAttack: true } },
     targeting: "non_wall_creature", label: "Nettling Imp: la creatura deve attaccare (altrimenti muore a fine turno)" });
   registry.register("LEA-153", "fly_self", { cost: { mana: "{R}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] } },

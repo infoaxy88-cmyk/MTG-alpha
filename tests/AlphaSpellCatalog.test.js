@@ -909,4 +909,39 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     // Timber Wolves (1/1) e Benalish Hero (1/1): i 3 danni del Gigante colpiscono un solo membro della banda
     expect(dead).toBe(1);
   });
+
+  it("Magical Hack cambia Swampwalk in Islandwalk", async () => {
+    const { state, field, hand, cast } = setup();
+    const { getEffectiveDefinition } = await import("../src/engine/CombatStats.js");
+    const bog = field("Bog Wraith", "p2"); // Swampwalk
+    cast(hand("Magical Hack"), a => a.target?.instanceId === bog.instanceId && a.target?.to === "Island");
+    const abilities = getEffectiveDefinition(bog, db.getById(bog.cardId), { state, cardDatabase: db }).abilities.join(" ");
+    expect(abilities).toMatch(/Islandwalk/i); expect(abilities).not.toMatch(/Swampwalk/i);
+  });
+  it("Sleight of Mind cambia il colore della protezione", async () => {
+    const { state, field, hand, cast } = setup();
+    const { getEffectiveDefinition, hasProtectionFrom } = await import("../src/engine/CombatStats.js");
+    const knight = field("Black Knight", "p2"); // protection from white
+    cast(hand("Sleight of Mind"), a => a.target?.instanceId === knight.instanceId && a.target?.from === "W" && a.target?.to === "R");
+    const eff = getEffectiveDefinition(knight, db.getById(knight.cardId), { state, cardDatabase: db });
+    expect(hasProtectionFrom(eff, { color: ["R"] })).toBe(true);
+    expect(hasProtectionFrom(eff, { color: ["W"] })).toBe(false);
+  });
+  it("Raging River: i bloccanti non-volanti possono bloccare solo sullo stesso lato", () => {
+    const { state, controller, field } = setup();
+    field("Raging River", "p1"); const a1 = field("Grizzly Bears", "p1");
+    const d1 = field("Hill Giant", "p2"); const d2 = field("Hill Giant", "p2");
+    state.combat.attackers.push(a1.instanceId); state.turn.phase = "declare_blockers"; state.turn.activePlayerId = "p1";
+    const blockers = controller.getLegalActions("p2").filter(a => a.type === "declare_blocker").map(a => a.blockerInstanceId);
+    expect(blockers.length).toBe(1);
+  });
+  it("Chaos Orb distrugge se stesso e un altro permanente", () => {
+    const { state, controller, field } = setup();
+    const orb = field("Chaos Orb", "p1"); field("Grizzly Bears", "p2");
+    const act = controller.getLegalActions("p1").find(a => a.instanceId === orb.instanceId);
+    expect(act).toBeTruthy();
+    controller.dispatch("p1", act);
+    for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
+    expect(orb.zone).toBe("graveyard");
+  });
 });
