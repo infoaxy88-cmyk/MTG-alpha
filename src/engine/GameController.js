@@ -243,11 +243,14 @@ export class GameController {
         else addAbsorbShield(this.state, "creature", target.instanceId, 1);
         return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, effect: "prevent_one_damage", target }];
       }
-      if (ability.effect.type === "chaos_orb") { // Approximation of the physical flip: the Orb and one random other permanent are destroyed.
-        const victims = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.instanceId !== sourceInstanceId);
+      if (ability.effect.type === "chaos_orb") { // Simplified flip: the Orb and 2 random permanents on the opponent's side are destroyed.
+        const victims = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.instanceId !== sourceInstanceId && c.controllerId !== controllerId);
         const events = [];
         if (this.state.cards[sourceInstanceId]?.zone === "battlefield") this.zoneManager.move(sourceInstanceId, "graveyard");
-        if (victims.length) { const v = victims[Math.floor(Math.random() * victims.length)]; this.zoneManager.move(v.instanceId, "graveyard"); events.push({ type: "chaos_orb_destroyed", instanceId: v.instanceId, cardId: v.cardId }); }
+        for (let n = 0; n < 2 && victims.length; n++) {
+          const [v] = victims.splice(Math.floor(Math.random() * victims.length), 1);
+          this.zoneManager.move(v.instanceId, "graveyard"); events.push({ type: "chaos_orb_destroyed", instanceId: v.instanceId, cardId: v.cardId });
+        }
         return [{ type: "chaos_orb_landed", controllerId, sourceInstanceId }, ...events];
       }
       if (ability.effect.type === "create_token") {
