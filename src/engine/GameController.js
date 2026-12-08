@@ -70,6 +70,7 @@ export class GameController {
       }
       if (cardId === "LEA-236") { moved.modifiers = [{ power: 7, duration: "permanent", clockworkCounters: true }]; } // seven +1/+0 counters
       if (cardId === "LEA-266") moved.tapped = true; // Nevinyrral's Disk enters tapped.
+      if (cardId === "LEA-171") moved.modifiers = [{ power: item.payload.x ?? 0, toughness: item.payload.x ?? 0, duration: "permanent", hydraHeads: true }]; // Rock Hydra heads
       if (cardId === "LEA-274") moved.tapped = true; // Time Vault begins tapped
       if (cardId === "LEA-053" && target?.kind === "permanent") { // Copy Artifact: acts as a duplicate of the chosen artifact
         const model = this.state.cards[target.instanceId];
@@ -242,6 +243,11 @@ export class GameController {
         else addAbsorbShield(this.state, "creature", target.instanceId, 1);
         return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, effect: "prevent_one_damage", target }];
       }
+      if (ability.effect.type === "redirect_damage") {
+        this.state.preventionShields.push({ id: `redirect-${this.state.preventionShields.length + 1}`, type: "redirect", targetKind: "creature",
+          targetId: target.instanceId, toPlayerId: controllerId, turn: this.state.turn.number, consumed: false });
+        return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, targetInstanceId: target.instanceId, effect: "damage_redirected_to_controller" }];
+      }
       if (ability.effect.type === "extra_turn") {
         this.state.extraTurns.push(controllerId);
         return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, effect: "extra_turn_granted" }];
@@ -389,6 +395,10 @@ export class GameController {
       const me = this.state.cards[sourceInstanceId];
       return Boolean(me && me.zone === "battlefield" && target.kind === "creature" && target.instanceId === sourceInstanceId);
     }
+    if (ability.targeting === "any_creature") {
+      const c = target.kind === "creature" && this.state.cards[target.instanceId];
+      return Boolean(c && c.zone === "battlefield" && /\bCreature\b/i.test(this.#effective(c)?.type ?? ""));
+    }
     if (ability.targeting === "non_swamp_land") {
       const land = target.kind === "permanent" && this.state.cards[target.instanceId];
       return Boolean(land && land.zone === "battlefield" && /\bLand\b/i.test(this.cardDatabase.getById(land.cardId)?.type ?? "") && !getLandTypes(this.#effective(land)).includes("Swamp"));
@@ -469,7 +479,7 @@ export class GameController {
       (candidate.type === "pay_upkeep" || candidate.type === "decline_upkeep"
         ? candidate.obligationId === command.obligationId
         : candidate.type === "play_land" || candidate.type === "cast_permanent" || candidate.type === "tap_creature" || candidate.type === "declare_attacker"
-        ? candidate.instanceId === command.instanceId && (candidate.target ? JSON.stringify(candidate.target) === JSON.stringify(command.target) : !command.target)
+        ? candidate.instanceId === command.instanceId && (candidate.x ?? null) === (command.x ?? null) && (candidate.target ? JSON.stringify(candidate.target) === JSON.stringify(command.target) : !command.target)
         : candidate.type === "cast_instant" || candidate.type === "cast_sorcery"
           ? candidate.instanceId === command.instanceId && (candidate.x ?? null) === (command.x ?? null) && (candidate.target?.kind === "none" ? (!command.target || command.target.kind === "none") : JSON.stringify(candidate.target) === JSON.stringify(command.target))
         : candidate.type === "activate_ability"
@@ -1080,7 +1090,7 @@ export class GameController {
       if (!payment.paid) throw new Error("Mana insufficiente per pagare il costo.");
       this.priorityManager.openWindow("spell_resolution", playerId);
       const item = this.priorityManager.addToStack(playerId, "permanent_spell", {
-        cardId: action.cardId, instanceId: action.instanceId, casterId: playerId, target: action.target ?? null
+        cardId: action.cardId, instanceId: action.instanceId, casterId: playerId, target: action.target ?? null, x: action.x
       });
       this.#onSpellCast(action.cardId);
       const events = [

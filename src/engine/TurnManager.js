@@ -287,6 +287,8 @@ export class TurnManager {
     if (phase === "cleanup" || phase === "end") {
       for (const instance of Object.values(this.state.cards)) {
         if (instance.zone === "battlefield" && instance.markedDamage > 0) {
+          const heads = (instance.modifiers ?? []).find(m => m.hydraHeads); // Rock Hydra: each point of damage destroys a head
+          if (heads) { heads.power = heads.toughness = Math.max(0, heads.power - instance.markedDamage); if (heads.power === 0) this.zoneManager.move(instance.instanceId, "graveyard"); }
           instance.markedDamage = 0;
           events.push({ type: "marked_damage_cleared", instanceId: instance.instanceId });
         }

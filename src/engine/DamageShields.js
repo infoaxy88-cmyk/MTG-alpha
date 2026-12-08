@@ -12,6 +12,14 @@ export function addAbsorbShield(state, targetKind, targetId, amount) {
 /** Returns the damage left after the target's shields absorbed what they could. */
 export function absorbDamage(state, targetKind, targetId, amount) {
   let remaining = amount;
+  if (targetKind === "creature") { // Jade Monolith: all damage to the creature is taken by the shield's player instead
+    const redirect = (state.preventionShields ?? []).find(s => s.type === "redirect" && s.turn === state.turn.number && s.targetId === targetId);
+    if (redirect && remaining > 0) {
+      const player = state.getPlayer(redirect.toPlayerId);
+      player.life -= absorbDamage(state, "player", player.id, remaining);
+      return 0;
+    }
+  }
   for (const shield of state.preventionShields ?? []) {
     if (remaining <= 0) break;
     if (shield.type !== "absorb" || shield.consumed || shield.turn !== state.turn.number ||

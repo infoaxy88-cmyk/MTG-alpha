@@ -195,6 +195,7 @@ export class LegalActionGenerator {
       const source = this.state.cards[sourceInstanceId];
       return source?.zone === "battlefield" ? [{ kind: "creature", instanceId: sourceInstanceId, label: this.cardDatabase.getById(source.cardId)?.name }] : [];
     }
+    if (ability.targeting === "any_creature") return this.#getCreatureTargets(sourceCardId);
     if (ability.targeting === "non_swamp_land") {
       return this.#catalogTargets("land", sourceCardId, this.state.cards[sourceInstanceId]?.controllerId)
         .filter(t => t.instanceId !== undefined &&
@@ -676,6 +677,15 @@ export class LegalActionGenerator {
       const isAura = /^Enchantment\b/i.test(type) && /\bAura\b/i.test(type);
       const supported = /^(Creature|Artifact)\b/i.test(type) ||
         (/^Enchantment\b/i.test(type) && !isAura) || (isAura && isSupportedAlphaAura(definition?.id));
+      if (definition?.id === "LEA-171") { // Rock Hydra: X heads
+        for (let x = 1; x <= 10; x++) {
+          const hydraCost = this.#taxed(definition, `{${"1"}}`.repeat(x) + "{R}{R}");
+          if (!this.manaManager.canPay(playerId, hydraCost)) break;
+          actions.push({ id: `cast_permanent:${instanceId}:x${x}`, type: "cast_permanent", playerId, instanceId, cardId: definition.id,
+            manaCost: hydraCost, x, label: `Gioca ${definition.name} (X=${x})` });
+        }
+        continue;
+      }
       if (!supported || !definition || /{X}/i.test(definition.manaCost ?? "")) continue;
       const cost = this.#taxed(definition, definition.manaCost ?? "");
       if (!this.manaManager.canPay(playerId, cost)) continue;
