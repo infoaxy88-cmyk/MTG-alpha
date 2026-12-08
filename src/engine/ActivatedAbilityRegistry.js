@@ -7,7 +7,7 @@ export class ActivatedAbilityRegistry {
       throw new TypeError("Registrazione abilità attivata non valida.");
     }
     const effect = definition.effect;
-    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice"].includes(effect.type)) {
+    if (!effect || !["add_mana", "damage", "destroy_tapped_creature", "tap_permanent", "grant_regeneration", "untap_self", "destroy_global_artifacts_creatures_enchantments", "discard_opponent_choice", "pump_creature", "counter_spell_of_color", "destroy_wall", "destroy_color_permanent", "prevent_one_damage", "draw_card", "grant_temp_modifier", "pestilence_pulse", "untap_permanent", "prevent_life_loss", "destroy_land"].includes(effect.type)) {
       throw new Error("Effetto di abilità attivata non supportato.");
     }
     if (effect.type === "add_mana") {
@@ -28,8 +28,8 @@ export class ActivatedAbilityRegistry {
     if (effect.type === "tap_permanent" && definition.targeting !== "artifact_creature_land") {
       throw new Error("Tap: tipo di bersaglio permanente non supportato.");
     }
-    if (effect.type === "grant_regeneration" && definition.targeting !== "enchanted_creature") {
-      throw new Error("Rigenerazione: bersaglio deve essere la creatura incantata.");
+    if (effect.type === "grant_regeneration" && !["enchanted_creature", "self"].includes(definition.targeting)) {
+      throw new Error("Rigenerazione: bersaglio deve essere la creatura incantata o la fonte stessa.");
     }
     if (effect.type === "untap_self" && definition.targeting) {
       throw new Error("Untap self non accetta bersagli.");
@@ -135,6 +135,50 @@ export function createAlphaManaAbilityRegistry() {
     effect: { type: "discard_opponent_choice" },
     label: "Disrupting Scepter: l'avversario sceglie una carta da scartare"
   });
+  // ---- Creature abilities (Alpha printed text) ----
+  // "{B} Regenerates" and similar: the source regenerates itself.
+  for (const [id, name, mana] of [["LEA-106", "Drudge Skeletons", "{B}"], ["LEA-132", "Wall of Bone", "{B}"], ["LEA-135", "Will-o'-the-Wisp", "{B}"],
+      ["LEA-223", "Wall of Brambles", "{G}"], ["LEA-172", "Sedge Troll", "{B}"], ["LEA-180", "Uthden Troll", "{R}"], ["LEA-258", "Living Wall", "{1}"]]) {
+    registry.register(id, "regenerate_self", { cost: { mana }, effect: { type: "grant_regeneration" }, targeting: "self", label: `${name}: rigenera` });
+  }
+  // Self pumps: Shivan Dragon {R} +1/+0, Dragon Whelp {R} +1/+0 (destroyed at end of turn if pumped more than three times),
+  // Frozen Shade {B} +1/+1, Granite Gargoyle {R} +0/+1, Wall of Fire {R} +1/+0, Wall of Water {U} +1/+0.
+  for (const [id, name, mana, power, toughness, limit] of [["LEA-174", "Shivan Dragon", "{R}", 1, 0], ["LEA-141", "Dragon Whelp", "{R}", 1, 0, 3],
+      ["LEA-109", "Frozen Shade", "{B}", 1, 1], ["LEA-155", "Granite Gargoyle", "{R}", 0, 1], ["LEA-181", "Wall of Fire", "{R}", 1, 0], ["LEA-090", "Wall of Water", "{U}", 1, 0]]) {
+    registry.register(id, "pump_self", { cost: { mana }, effect: { type: "pump_creature", power, toughness, ...(limit ? { limit } : {}) }, targeting: "self",
+      label: `${name}: ${power >= 0 ? "+" : ""}${power}/${toughness >= 0 ? "+" : ""}${toughness} fino a fine turno` });
+  }
+  registry.register("LEA-143", "unblockable", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { blockRestriction: "unblockable" }, maxPower: 2 },
+    targeting: "own_creature", label: "Dwarven Warriors: non bloccabile (forza <= 2)" });
+  registry.register("LEA-176", "flying_gift", { cost: { tap: true }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] }, destroyAtEndOfTurn: true },
+    targeting: "own_creature", label: "Stone Giant: volare (la creatura muore a fine turno)" });
+  registry.register("LEA-153", "fly_self", { cost: { mana: "{R}" }, effect: { type: "grant_temp_modifier", modifier: { grantAbilities: ["Flying"] } },
+    targeting: "self", label: "Goblin Balloon Brigade: volare" });
+  registry.register("LEA-120", "pulse", { cost: { mana: "{B}" }, effect: { type: "pestilence_pulse" }, targeting: null, label: "Pestilence: 1 danno a ogni creatura e giocatore" });
+  registry.register("LEA-205", "untap_land", { cost: { tap: true }, effect: { type: "untap_permanent" }, targeting: "tapped_land", label: "Ley Druid: stappa una terra" });
+  registry.register("LEA-237", "conservator", { cost: { mana: "{3}" }, effect: { type: "prevent_life_loss", amount: 2 }, targeting: null, label: "Conservator: previeni la perdita di 2 vite" });
+  registry.register("LEA-253", "animate", { cost: { mana: "{2}" }, effect: { type: "grant_temp_modifier", modifier: { animate: true, animateStats: { power: 3, toughness: 6 } } },
+    targeting: "self", label: "Jade Statue: diventa una creatura 3/6 fino a fine turno" });
+  registry.register("LEA-103", "destroy_land", { cost: { tap: true }, effect: { type: "destroy_land" }, targeting: "land", label: "Demonic Hordes: distruggi una terra" });
+  registry.register("LEA-070", "ping", { cost: { tap: true }, effect: { type: "damage", amount: 1 }, targeting: "player_or_creature", label: "Pirate Ship: 1 danno" });
+  registry.register("LEA-165", "artillery", { cost: { tap: true }, effect: { type: "damage", amount: 2, selfDamage: 3 }, targeting: "player_or_creature", label: "Orcish Artillery: 2 danni (3 a te)" });
+  registry.register("LEA-142", "demolish_wall", { cost: { tap: true }, effect: { type: "destroy_wall" }, targeting: "wall", label: "Dwarven Demolition Team: distruggi un Muro" });
+  registry.register("LEA-029", "destroy_black", { cost: { tap: true, mana: "{W}{W}" }, effect: { type: "destroy_color_permanent", color: "B" }, targeting: "permanent_of_color", label: "Northern Paladin: distruggi una carta nera" });
+  registry.register("LEA-037", "prevent_one", { cost: { tap: true }, effect: { type: "prevent_one_damage" }, targeting: "player_or_creature", label: "Samite Healer: previeni 1 danno" });
+  registry.register("LEA-254", "draw", { cost: { tap: true, mana: "{4}" }, effect: { type: "draw_card" }, targeting: null, label: "Jayemdae Tome: pesca una carta" });
+  // Deathgrip (LEA-100) "{B}{B}: Destroy a green spell as it is being cast"; Lifeforce (LEA-206) "{G}{G}: ... a black spell".
+  registry.register("LEA-100", "counter_green_spell", { cost: { mana: "{B}{B}" }, effect: { type: "counter_spell_of_color", color: "G" },
+    targeting: "spell_of_color", label: "Deathgrip: neutralizza una magia verde" });
+  registry.register("LEA-206", "counter_black_spell", { cost: { mana: "{G}{G}" }, effect: { type: "counter_spell_of_color", color: "B" },
+    targeting: "spell_of_color", label: "Lifeforce: neutralizza una magia nera" });
+  // Pump Auras — Alpha printed text: Blessing "{W} Target creature gets +1/+1 until end of turn",
+  // Firebreathing "{R} +1/+0", Holy Armor "{W} Target creature gets extra +0/+1 until end of turn".
+  for (const [id, name, mana, power, toughness] of [["LEA-007", "Blessing", "{W}", 1, 1], ["LEA-150", "Firebreathing", "{R}", 1, 0], ["LEA-023", "Holy Armor", "{W}", 0, 1]]) {
+    registry.register(id, "pump_enchanted_creature", {
+      cost: { mana }, effect: { type: "pump_creature", power, toughness }, targeting: "enchanted_creature",
+      label: `${name}: ${power >= 0 ? "+" : ""}${power}/${toughness >= 0 ? "+" : ""}${toughness} fino a fine turno`
+    });
+  }
   return registry;
 }
 

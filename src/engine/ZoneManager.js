@@ -1,3 +1,4 @@
+import { getEffectiveStats } from "./CombatStats.js";
 const VALID_ZONES = new Set([
   "library", "hand", "battlefield", "graveyard", "exile"
 ]);
@@ -46,11 +47,27 @@ export class ZoneManager {
     }
 
     const sourceZoneName = instance.zone;
+    const priorController = instance.controllerId;
+    if (sourceZoneName === "battlefield" && destination === "graveyard") { // Creature Bond (LEA-055)
+      const bonds = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-055" && c.attachedToInstanceId === instanceId);
+      const stats = bonds.length ? getEffectiveStats(instance, this.cardDatabase.getById(instance.cardId), { state: this.state, cardDatabase: this.cardDatabase }) : null;
+      const victim = this.state.getPlayer(priorController);
+      if (stats && victim && this.state.status === "in_progress") {
+        victim.life -= bonds.length * Math.max(0, stats.toughness);
+        this.state.addLog({ type: "creature_bond_damage", playerId: victim.id, amount: bonds.length * Math.max(0, stats.toughness), remainingLife: victim.life });
+        if (victim.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(victim.id)?.id ?? null; }
+      }
+    }
     // Static modifiers granted by an Aura exist only while that Aura remains
     // attached on the battlefield. Remove the exact source modifier before
     // clearing the Aura's attachment metadata.
+    let animatedToDestroy = null;
     if (sourceZoneName === "battlefield" && destination !== "battlefield" && instance.attachedToInstanceId) {
       const enchanted = this.state.cards[instance.attachedToInstanceId];
+      // Control Magic / Steal Artifact: control returns to the owner when the Aura leaves.
+      if (instance.controlAura && enchanted?.zone === "battlefield") enchanted.controllerId = enchanted.ownerId;
+      // Animate Dead: the animated creature is destroyed when the Aura leaves play.
+      if (instance.animateDead && enchanted?.zone === "battlefield") animatedToDestroy = enchanted.instanceId;
       if (enchanted?.zone === "battlefield" && Array.isArray(enchanted.modifiers)) {
         const before = enchanted.modifiers.length;
         enchanted.modifiers = enchanted.modifiers.filter(modifier => modifier.sourceAuraInstanceId !== instanceId);
@@ -76,6 +93,7 @@ export class ZoneManager {
     }
 
     if (destination !== "battlefield") {
+      if (instance.originalCardId) { instance.cardId = instance.originalCardId; instance.originalCardId = null; } // Clone stops being a copy
       instance.attachedToInstanceId = null;
       instance.tapped = false;
       instance.markedDamage = 0;
@@ -88,7 +106,7 @@ export class ZoneManager {
     } else {
       instance.enteredBattlefieldTurn = this.state.turn.number;
       const definition = this.cardDatabase.getById(instance.cardId);
-      instance.summoningSick = /^Creature\b/i.test(definition?.type ?? "");
+      instance.summoningSick = /\bCreature\b/i.test(definition?.type ?? "");
     }
 
     this.state.addLog({
@@ -104,6 +122,30 @@ export class ZoneManager {
         candidate.instanceId !== instanceId && candidate.zone === "battlefield" && candidate.attachedToInstanceId === instanceId);
       for (const aura of attachedAuras) this.move(aura.instanceId, "graveyard");
     }
+    if (sourceZoneName === "battlefield" && destination === "graveyard") {
+      const definition = this.cardDatabase.getById(instance.cardId);
+      if (/\bCreature\b/i.test(definition?.type ?? "")) {
+        if (this.state.creatureDeathsThisTurn?.turn !== this.state.turn.number) this.state.creatureDeathsThisTurn = { turn: this.state.turn.number, count: 0 };
+        this.state.creatureDeathsThisTurn.count += 1;
+      }
+      if (/\bCreature\b/i.test(definition?.type ?? "")) { // Soul Net (LEA-270): pays {1} from the pool if available
+        for (const net of Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-270")) {
+          const owner = this.state.getPlayer(net.controllerId);
+          const color = Object.keys(owner.manaPool).find(k => owner.manaPool[k] > 0);
+          if (color) { owner.manaPool[color] -= 1; owner.life += 1; this.state.addLog({ type: "soul_net_life", playerId: owner.id, amount: 1 }); }
+        }
+      }
+      if (/\bLand\b/i.test(definition?.type ?? "")) { // Dingus Egg (LEA-241): 2 damage per land lost
+        const eggs = Object.values(this.state.cards).filter(c => c.zone === "battlefield" && c.cardId === "LEA-241").length;
+        const victim = this.state.getPlayer(priorController);
+        if (eggs && victim && this.state.status === "in_progress") {
+          victim.life -= 2 * eggs;
+          this.state.addLog({ type: "dingus_egg_damage", playerId: victim.id, amount: 2 * eggs, remainingLife: victim.life });
+          if (victim.life <= 0) { this.state.status = "finished"; this.state.winnerId = this.state.getOpponent(victim.id)?.id ?? null; }
+        }
+      }
+    }
+    if (animatedToDestroy && this.state.cards[animatedToDestroy]?.zone === "battlefield") this.move(animatedToDestroy, "graveyard");
     return instance;
   }
 

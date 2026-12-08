@@ -103,7 +103,7 @@ export class EffectEngine {
     for (const id of ids) {
       const instance = this.#battlefieldInstance(id);
       const definition = this.cardDatabase?.getById?.(instance.cardId);
-      if (/^Creature\b/i.test(definition?.type ?? "")) {
+      if (/\bCreature\b/i.test(definition?.type ?? "")) {
         const outcome = regenerateOrDestroyCreature({ state: this.state, zoneManager: this.zones, instance, reason: "effect_engine_destroy" });
         events.push(...outcome.events);
       } else {

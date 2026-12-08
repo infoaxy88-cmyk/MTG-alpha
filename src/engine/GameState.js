@@ -25,6 +25,7 @@ export class GameState {
       manaPool: { ...DEFAULT_PLAYER.manaPool, ...(player.manaPool ?? {}) }
     }));
 
+    this.extraTurns = [];
     const ids = new Set(this.players.map(player => player.id));
     if (ids.size !== 2) throw new Error("Gli ID dei giocatori devono essere univoci.");
 
@@ -80,6 +81,8 @@ export class GameState {
       priority: this.priority,
       status: this.status,
       winnerId: this.winnerId,
+      fogTurn: this.fogTurn,
+      extraTurns: this.extraTurns,
       log: this.log
     });
   }
@@ -102,6 +105,8 @@ export class GameState {
     this.priority = structuredClone(snapshot.priority ?? { open: false, window: null, playerId: null, consecutivePasses: 0, stack: [], nextStackId: 1 });
     this.status = snapshot.status;
     this.winnerId = snapshot.winnerId;
+    this.fogTurn = snapshot.fogTurn ?? null;
+    this.extraTurns = structuredClone(snapshot.extraTurns ?? []);
     this.log = structuredClone(snapshot.log);
   }
 }
