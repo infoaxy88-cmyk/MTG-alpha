@@ -737,4 +737,40 @@ describe("Ultime carte: artefatti, Aure e creature con mantenimento", () => {
     expect(state.sirenCall?.playerId).toBe("p2");
     expect(controller.getLegalActions("p2").some(a => a.type === "finish_attackers")).toBe(false);
   });
+
+  it("Cyclopean Tomb trasforma una terra in Palude", () => {
+    const { state, controller, field } = setup();
+    const tomb = field("Cyclopean Tomb", "p1"); const forest = field("Forest", "p1");
+    const act = controller.getLegalActions("p1").find(a => a.instanceId === tomb.instanceId && a.target?.instanceId === forest.instanceId);
+    expect(act).toBeTruthy();
+    controller.dispatch("p1", act);
+    for (let i = 0; i < 4 && state.priority.open; i++) controller.dispatch(state.priority.playerId, { type: "pass_priority" });
+    expect(forest.modifiers.some(m => m.setLandType === "Swamp")).toBe(true);
+  });
+  it("Consecrate Land distrugge gli altri incantesimi sulla terra e ne impedisce di nuovi", () => {
+    const { state, controller, field, hand, cast } = setup();
+    const land = field("Forest", "p1"); const bond = hand("Wild Growth");
+    cast(bond, onTarget(land));
+    expect(bond.zone).toBe("battlefield");
+    const cons = hand("Consecrate Land"); cast(cons, onTarget(land));
+    expect(bond.zone).toBe("graveyard");
+    const again = hand("Wild Growth");
+    expect(controller.getLegalActions("p1").some(a => a.instanceId === again.instanceId && a.target?.instanceId === land.instanceId)).toBe(false);
+  });
+  it("Instill Energy dà Haste", async () => {
+    const { state, field, hand, cast } = setup();
+    const { getEffectiveDefinition } = await import("../src/engine/CombatStats.js");
+    const bear = field("Grizzly Bears", "p1"); cast(hand("Instill Energy"), onTarget(bear));
+    expect(getEffectiveDefinition(bear, db.getById(bear.cardId), { state, cardDatabase: db }).abilities).toContain("Haste");
+  });
+  it("Nether Shadow torna in gioco con tre creature sopra", () => {
+    const { state, zones, controller } = setup();
+    const shadow = zones.createInstance(id("Nether Shadow"), "p1", "graveyard");
+    for (let i = 0; i < 3; i++) zones.createInstance(id("Grizzly Bears"), "p1", "graveyard");
+    state.turn.phase = "upkeep";
+    const act = controller.getLegalActions("p1").find(a => a.type === "return_nether_shadow");
+    expect(act).toBeTruthy();
+    expect(controller.dispatch("p1", act).ok).toBe(true);
+    expect(shadow.zone).toBe("battlefield");
+  });
 });

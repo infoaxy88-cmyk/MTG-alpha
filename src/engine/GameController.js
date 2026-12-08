@@ -5,7 +5,7 @@ import { ManaManager } from "./ManaManager.js";
 import { SpellResolverRegistry } from "./SpellResolverRegistry.js";
 import { registerAlphaInstantResolvers } from "./AlphaInstantResolvers.js";
 import { createAlphaActivatedAbilityRegistry } from "./ActivatedAbilityRegistry.js";
-import { getEffectiveDefinition, getEffectiveStats, hasAbility, hasProtectionFrom, isWall } from "./CombatStats.js";
+import { getEffectiveDefinition, getEffectiveStats, getLandTypes, hasAbility, hasProtectionFrom, isWall } from "./CombatStats.js";
 import { createAlphaPreventionAbilityRegistry } from "./PreventionAbilityRegistry.js";
 import { PriorityManager, StackResolverRegistry } from "./PriorityManager.js";
 import { regenerateOrDestroyCreature } from "./Regeneration.js";
@@ -103,6 +103,11 @@ export class GameController {
         if (auraDefinition?.chooseLandType && target.landType) {
           const land = this.state.cards[target.instanceId]; land.modifiers ??= [];
           land.modifiers.push({ setLandType: target.landType, duration: "while_attached", sourceAuraInstanceId: moved.instanceId });
+        }
+        if (cardId === "LEA-014") { // Consecrate Land: all other enchantments on the land are destroyed
+          for (const other of Object.values(this.state.cards)) {
+            if (other.zone === "battlefield" && other.attachedToInstanceId === target.instanceId && other.instanceId !== moved.instanceId) this.zoneManager.move(other.instanceId, "graveyard");
+          }
         }
         if (auraDefinition?.tapOnAttach) this.state.cards[target.instanceId].tapped = true;
         if (auraDefinition?.attachDamage) this.state.cards[target.instanceId].markedDamage += auraDefinition.attachDamage;
@@ -236,6 +241,11 @@ export class GameController {
         else addAbsorbShield(this.state, "creature", target.instanceId, 1);
         return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, effect: "prevent_one_damage", target }];
       }
+      if (ability.effect.type === "set_land_type") {
+        const land = this.state.cards[target.instanceId]; land.modifiers ??= [];
+        land.modifiers.push({ setLandType: ability.effect.landType, duration: "permanent", sourceInstanceId });
+        return [{ type: "activated_ability_resolved", controllerId, sourceInstanceId, abilityKey, targetInstanceId: land.instanceId, effect: "land_type_changed" }];
+      }
       if (ability.effect.type === "grant_temp_modifier") {
         const creature = this.state.cards[target.instanceId];
         creature.modifiers ??= [];
@@ -361,6 +371,10 @@ export class GameController {
     if (ability.targeting === "self") {
       const me = this.state.cards[sourceInstanceId];
       return Boolean(me && me.zone === "battlefield" && target.kind === "creature" && target.instanceId === sourceInstanceId);
+    }
+    if (ability.targeting === "non_swamp_land") {
+      const land = target.kind === "permanent" && this.state.cards[target.instanceId];
+      return Boolean(land && land.zone === "battlefield" && /\bLand\b/i.test(this.cardDatabase.getById(land.cardId)?.type ?? "") && !getLandTypes(this.#effective(land)).includes("Swamp"));
     }
     if (ability.targeting === "non_wall_creature") {
       const c = target.kind === "creature" && this.state.cards[target.instanceId];
@@ -600,6 +614,15 @@ export class GameController {
       return { ok: true, events, legalActions: this.getLegalActions(playerId) };
     }
 
+    if (action.type === "return_nether_shadow") {
+      const shadow = this.state.cards[action.instanceId];
+      if (!shadow || shadow.zone !== "graveyard" || !this.manaManager.pay(playerId, "{B}{B}").paid) return this.#reject("Nether Shadow non può tornare in gioco.");
+      this.zoneManager.move(shadow.instanceId, "battlefield");
+      shadow.controllerId = playerId; shadow.enteredBattlefieldTurn = this.state.turn.number;
+      const event = { type: "nether_shadow_returned", playerId, instanceId: shadow.instanceId };
+      this.state.addLog(event);
+      return { ok: true, events: [event], legalActions: this.getLegalActions(playerId) };
+    }
     if (action.type === "channel_mana") {
       const channel = this.state.channelTurn;
       if (channel?.turn !== this.state.turn.number || channel.playerId !== playerId) return this.#reject("Channel non è attivo.");
@@ -968,7 +991,12 @@ export class GameController {
       }
       for (const blocker of blockers) {
         if (!hasAbility(blocker.definition, "First strike") && attacker) {
-          applyDamage(blocker, { kind: "creature", instanceId: pair.attackerId }, Math.max(0, blocker.stats.power));
+          let power = Math.max(0, blocker.stats.power);
+          if (blocker.instance.cardId === "LEA-179") { // Two-Headed Giant divides its damage between the attackers it blocks
+            const mine = pairs.filter(p => p.blockerIds.includes(blocker.instance.instanceId)).map(p => p.attackerId);
+            if (mine.length > 1) power = Math.floor(power / mine.length) + (mine[0] === pair.attackerId ? power % mine.length : 0);
+          }
+          applyDamage(blocker, { kind: "creature", instanceId: pair.attackerId }, power);
         }
       }
       if (attacker && !attackerFirst) assignAttackerDamage(attacker, pair.blockerIds, Math.max(0, attacker.stats.power));
