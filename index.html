@@ -34,18 +34,17 @@
       <details class="log-panel"><summary>Registro della partita</summary><ol id="game-log"></ol></details>
     </section>
     <section class="shop-panel" aria-label="Negozio e collezione">
-      <div class="shop-heading"><div><p class="eyebrow">TRA UN DUELLO E L'ALTRO</p><h2>Negozio e collezione</h2><p class="shop-intro">Spendi i crediti guadagnati per acquistare carte singole o aprire booster casuali.</p></div><div class="shop-wallet"><span>PORTAFOGLIO</span><strong id="shop-credits">0</strong><small>crediti</small></div></div>
+      <div class="shop-heading"><div><p class="eyebrow">TRA UN DUELLO E L'ALTRO</p><h2>Negozio e collezione</h2><p class="shop-intro">Spendi i crediti guadagnati per acquistare carte singole o aprire booster casuali, oppure vendi le copie che non usi nel mazzo.</p></div><div class="shop-wallet"><span>PORTAFOGLIO</span><strong id="shop-credits">0</strong><small>crediti</small></div></div>
       <div class="shop-grid">
         <section class="shop-section">
-          <div class="shop-section-heading"><h3>Booster Alpha</h3><span class="shop-price">15 crediti</span></div>
-          <p>15 carte casuali: 1 rara, 3 non comuni e 11 comuni.</p>
-          <button id="buy-booster" class="shop-buy">Acquista booster</button>
+          <div class="shop-section-heading"><h3>Booster Alpha</h3><span class="shop-price">5–15 crediti</span></div>
+          <div id="booster-list" class="booster-list"></div>
           <div id="booster-result" class="booster-result" aria-live="polite">Nessun booster aperto.</div>
         </section>
         <section class="shop-section">
           <div class="shop-section-heading"><h3>Carte in offerta</h3><span class="shop-price">3–12 crediti</span></div>
           <div id="single-offers" class="single-offers"></div>
-          <p class="shop-footnote">Le offerte vengono rinnovate dopo ogni acquisto e salvate nel browser.</p>
+          <p class="shop-footnote">Le offerte si rinnovano dopo ogni duello e quando acquisti una carta; le carte che possiedi già escono meno spesso. Salvate nel browser.</p>
         </section>
       </div>
       <section class="collection-section">

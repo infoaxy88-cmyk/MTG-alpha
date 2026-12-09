@@ -137,6 +137,7 @@ Per creare una build statica: `npm run build`; i file risultanti sono nella cart
 
 - Catalogo locale completo delle 295 carte Alpha.
 - Partita 1 contro 1, mano iniziale di sette carte e mazzi demo da 40 carte.
+- Negozio con vendita di carte, offerte rinnovate dopo ogni duello e booster che riducono i doppioni: vedi `docs/SHOP_ECONOMY.md`.
 - Gioco delle terre base e produzione del mana colorato.
 - Lancio dei permanenti supportati dal motore e azioni di combattimento implementate.
 - Avversario automatico con strategia semplice: gioca terre, produce mana, lancia creature, attacca e passa priorità.
