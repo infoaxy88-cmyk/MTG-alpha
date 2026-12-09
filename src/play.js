@@ -144,8 +144,11 @@ function makeCardPreviewInteractive(node, card, hint="Clicca per visualizzare i 
   node.setAttribute("role", "button");
   node.setAttribute("aria-label", `Visualizza dettagli di ${card?.name ?? "carta"}`);
   node.title = hint;
-  node.addEventListener("click", () => openCardPreview(card));
+  // Un pulsante annidato (es. "Vendi") non deve aprire l'anteprima né perdere Invio/Spazio.
+  const fromInnerControl = event => { const control = event.target.closest?.("button, a, input, select"); return Boolean(control) && control !== node; };
+  node.addEventListener("click", event => { if (!fromInnerControl(event)) openCardPreview(card); });
   node.addEventListener("keydown", event => {
+    if (fromInnerControl(event)) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       openCardPreview(card);
