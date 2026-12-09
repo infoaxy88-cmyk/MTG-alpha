@@ -56,5 +56,15 @@ Percentuale di vittoria dell'avversario (media delle due IA del giocatore), dopo
 | Mago dell'Isola | ~39% |
 | Negromante della Palude | ~44% |
 | Cavaliere della Pianura | ~58% |
+| Maestro dell'Ombra | ~62% |
 
 Prima il Cavaliere vinceva circa il 70% delle partite e il Mago meno del 35%. Sono stati ridotti i Serra Angel del Cavaliere (4 → 2) in favore di creature economiche, e abbassata la curva del Mago (meno Mahamoti Djinn, più Phantom Monster). Il Mago resta alla pari del Custode: la differenza tra i due non è significativa con questo campione.
+
+### Nota sul quinto avversario
+Il Maestro dell'Ombra (nero, aggressivo, ricompensa 25) chiude la scala. Un sesto avversario rosso («Signore dei Draghi») e uno verde («Druido della Foresta») sono stati provati e scartati: nelle simulazioni vincevano solo il 10-45% delle partite, quindi non avrebbero rappresentato una sfida crescente. Il mazzo base del giocatore è verde e molto efficiente contro mazzi con molti doppi costi del colore (rosso, verde); i mazzi bianco e nero si comportano meglio.
+
+## Priorità e pila
+Il motore mantiene aperta la finestra di priorità dopo ogni risoluzione, come nelle regole di Magic. Per non costringere a cliccare «Passa priorità» più volte, l'interfaccia passa al posto del giocatore quando l'unica azione legale è passare (nessuna istantanea o abilità utilizzabile). Se hai una risposta possibile, la finestra resta in attesa di te. L'indicatore della pila elenca gli oggetti dalla cima.
+
+## Salvataggi
+`SaveMigration.readSave` legge i salvataggi versionati: li migra se la versione è più vecchia, e se sono più nuovi o illeggibili li copia in `<chiave>.backup` prima che il gioco li sovrascriva.

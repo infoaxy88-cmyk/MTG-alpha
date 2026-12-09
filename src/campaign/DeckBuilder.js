@@ -1,3 +1,4 @@
+import { readSave } from "./SaveMigration.js";
 import { isBannedCard } from "../cards/BannedCards.js";
 export const DECK_SIZE = 40;
 export const MAX_NON_BASIC_COPIES = 4;
@@ -23,11 +24,8 @@ export class DeckBuilder {
 
   #load(initialDeck) {
     try {
-      const raw = this.storage?.getItem(this.storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed?.cards) && this.#validatePartial(parsed.cards).ok) return [...parsed.cards];
-      }
+      const { data: parsed } = readSave(this.storage, this.storageKey, { version: 1, migrations: { 0: data => data } });
+      if (Array.isArray(parsed?.cards) && this.#validatePartial(parsed.cards).ok) return [...parsed.cards];
     } catch { /* Usa il mazzo iniziale se il salvataggio non è leggibile. */ }
     const starter = Array.isArray(initialDeck) ? [...initialDeck] : [];
     return this.#validatePartial(starter).ok ? starter : [];

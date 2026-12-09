@@ -41,6 +41,11 @@ export const OPPONENTS = deepFreeze([
     id: "plains-knight", name: "Cavaliere della Pianura", shortName: "Cavaliere", initial: "V", colorLabel: "Bianco",
     aiStyle: "cautious", reward: 20, landName: "Plains",
     creatures: [["Savannah Lions", 6], ["White Knight", 5], ["Pearled Unicorn", 5], ["Northern Paladin", 2], ["Serra Angel", 2]]
+  },
+  {
+    id: "shadow-master", name: "Maestro dell'Ombra", shortName: "Maestro", initial: "O", colorLabel: "Nero",
+    aiStyle: "aggressive", reward: 25, landName: "Swamp",
+    creatures: [["Black Knight", 4], ["Hypnotic Specter", 6], ["Bog Wraith", 4], ["Sengir Vampire", 6]]
   }
 ]);
 

@@ -1,5 +1,6 @@
 import { isBannedCard } from "../cards/BannedCards.js";
 import { isBasicLand } from "./DeckBuilder.js";
+import { readSave } from "./SaveMigration.js";
 const SHOP_VERSION = 1;
 export const SHOP_PRICES = Object.freeze({ common: 3, uncommon: 6, rare: 12 });
 /**
@@ -65,10 +66,8 @@ export class CampaignShop {
 
   #load() {
     try {
-      const raw = this.storage?.getItem(this.storageKey);
-      if (!raw) return;
-      const data = JSON.parse(raw);
-      if (data?.version !== SHOP_VERSION) return;
+      const { data } = readSave(this.storage, this.storageKey, { version: SHOP_VERSION });
+      if (!data) return;
       this.inventory = safeInventory(data.inventory);
       this.nextOfferId = Number.isSafeInteger(data.nextOfferId) && data.nextOfferId > 0 ? data.nextOfferId : 1;
       this.starterInventoryInitialized = data.starterInventoryInitialized === true;
