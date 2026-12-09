@@ -1,3 +1,7 @@
+import { readSave } from "./SaveMigration.js";
+
+// I salvataggi delle prime versioni non avevano il campo version: il formato è identico alla v1.
+const LEGACY_MIGRATIONS = Object.freeze({ 0: data => data });
 const DEFAULT_PROFILE = Object.freeze({ version: 1, credits: 0, victories: 0, defeats: 0, completedMatches: 0 });
 
 function normalizeProfile(value) {
@@ -27,8 +31,8 @@ export class CampaignProgression {
 
   #load() {
     try {
-      const raw = this.storage?.getItem(this.storageKey);
-      return raw ? normalizeProfile(JSON.parse(raw)) : { ...DEFAULT_PROFILE };
+      const { data } = readSave(this.storage, this.storageKey, { version: 1, migrations: LEGACY_MIGRATIONS });
+      return data ? normalizeProfile(data) : { ...DEFAULT_PROFILE };
     } catch {
       return { ...DEFAULT_PROFILE };
     }

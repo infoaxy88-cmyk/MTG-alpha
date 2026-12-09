@@ -12,6 +12,7 @@ import { OpponentLadder } from "./campaign/OpponentLadder.js";
 import { buildOpponentDeck } from "./campaign/OpponentRegistry.js";
 import { CampaignShop } from "./campaign/CampaignShop.js";
 import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
+import { getAutoPassAction, describeStack, describePriority } from "./ui/PriorityHelpers.js";
 
 const db = new CardDatabase(cardData);
 const campaign = new CampaignProgression();
@@ -384,9 +385,9 @@ function render(){
   $("human-life").textContent=human.life;$("ai-life").textContent=ai.life;
   $("ai-hand-count").textContent=ai.zones.hand.length;$("ai-library-count").textContent=ai.zones.library.length;
   renderZone("human-battlefield",HUMAN,"battlefield");renderZone("ai-battlefield",AI,"battlefield");renderHand();renderMana();renderActions();
-  const stack=state.priority.stack;$("stack-indicator").textContent=stack.length?`Pila: ${stack.length} oggetto/i`:"Pila vuota";
+  $("stack-indicator").textContent=describeStack(state,db,{humanId:HUMAN,opponentName:duelOpponent.shortName});
   $("game-status").textContent=state.status==="in_progress"?"Partita in corso":(state.winnerId===HUMAN?"Vittoria":"Sconfitta");
-  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${duelOpponent.reward} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?`Priorità: ${state.priority.playerId===HUMAN?"tu" : "avversario"}`:`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":duelOpponent.shortName}.`);
+  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${duelOpponent.reward} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":duelOpponent.shortName}.`);
   const log=$("game-log");log.replaceChildren();for(const line of logLines){const li=document.createElement("li");li.textContent=line;log.append(li);}
   renderOpponentSelect();
   renderShop();
@@ -410,12 +411,19 @@ function runAi(){
   if(!state||state.status!=="in_progress"||actionBusy)return;
   actionBusy=true;
   try{
-    const result=runDemoAiTurn({
-      state, controller, aiPlayerId:AI, humanPlayerId:HUMAN, dispatch,
-      chooseAiAction:aiStrategy.chooseAction,
-      selectAttackers:aiStrategy.selectAttackers,
-      selectBlockers:aiStrategy.selectBlockers
-    });
+    let result;
+    // Se il giocatore non ha risposte possibili (l'unica azione è "passa"), passa al posto suo e lascia proseguire l'IA.
+    for(let round=0;round<8;round+=1){
+      result=runDemoAiTurn({
+        state, controller, aiPlayerId:AI, humanPlayerId:HUMAN, dispatch,
+        chooseAiAction:aiStrategy.chooseAction,
+        selectAttackers:aiStrategy.selectAttackers,
+        selectBlockers:aiStrategy.selectBlockers
+      });
+      const pass=getAutoPassAction(state,controller,HUMAN);
+      if(!pass||!dispatch(HUMAN,pass))break;
+      addLog("Passaggio automatico: non hai risposte possibili.");
+    }
     if(result.reason==="human_response_required") addLog("Priorità a te: puoi rispondere con una magia istantanea o un'abilità, oppure passare.");
     if(result.reason==="human_blockers_required") addLog("Dichiara i bloccanti oppure conferma senza bloccare.");
   }finally{actionBusy=false;render();}

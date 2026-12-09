@@ -1,3 +1,4 @@
+import { readSave } from "./SaveMigration.js";
 import { OPPONENTS } from "./OpponentRegistry.js";
 
 const LADDER_VERSION = 1;
@@ -25,10 +26,8 @@ export class OpponentLadder {
 
   #load() {
     try {
-      const raw = this.storage?.getItem(this.storageKey);
-      if (!raw) return;
-      const data = JSON.parse(raw);
-      if (data?.version !== LADDER_VERSION) return;
+      const { data } = readSave(this.storage, this.storageKey, { version: LADDER_VERSION });
+      if (!data) return;
       const known = new Set(this.opponents.map(opponent => opponent.id));
       if (Array.isArray(data.defeated)) this.defeated = new Set(data.defeated.filter(id => known.has(id)));
       if (typeof data.selectedId === "string" && known.has(data.selectedId)) this.selectedId = data.selectedId;

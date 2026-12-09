@@ -55,7 +55,7 @@ function play(opp, humanStyle, seed) {
 }
 
 let errors = 0;
-for (const opp of OPPONENTS) for (const hs of ["aggressive", "cautious"]) {
+for (const opp of OPPONENTS.filter(o => !process.env.ONLY || process.env.ONLY.split(",").includes(o.id))) for (const hs of ["aggressive", "cautious"]) {
   let ai = 0, human = 0, turns = 0, n = Number(process.argv[2] ?? 100), errs = {};
   for (let seed = 1; seed <= n; seed++) {
     try { const r = play(opp, hs, seed); r.winner === "ai" ? ai++ : human++; turns += r.turn; }
