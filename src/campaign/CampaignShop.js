@@ -1,7 +1,14 @@
 import { isBannedCard } from "../cards/BannedCards.js";
+import { isBasicLand } from "./DeckBuilder.js";
 const SHOP_VERSION = 1;
 export const SHOP_PRICES = Object.freeze({ common: 3, uncommon: 6, rare: 12 });
 export const BOOSTER_PRICE = 15;
+/**
+ * Prezzi di vendita. I comuni e le terre base non si vendono: un booster contiene 11 comuni e
+ * rivenderli renderebbe conveniente comprare booster solo per rivenderli. Con questi valori un
+ * booster rende al massimo 1 rara + 3 non comuni = 10 crediti, meno dei 15 che costa.
+ */
+export const SELL_PRICES = Object.freeze({ uncommon: 2, rare: 4 });
 const OFFER_COUNT = 3;
 
 function browserStorage() {
@@ -30,6 +37,7 @@ export class CampaignShop {
     this.offers = [];
     this.nextOfferId = 1;
     this.starterInventoryInitialized = false;
+    this.refreshedAtMatch = null; // numero di duelli completati all'ultimo rinnovo delle offerte
     this.#load();
     this.#refillOffers();
   }
@@ -43,6 +51,7 @@ export class CampaignShop {
       this.inventory = safeInventory(data.inventory);
       this.nextOfferId = Number.isSafeInteger(data.nextOfferId) && data.nextOfferId > 0 ? data.nextOfferId : 1;
       this.starterInventoryInitialized = data.starterInventoryInitialized === true;
+      this.refreshedAtMatch = Number.isSafeInteger(data.refreshedAtMatch) && data.refreshedAtMatch >= 0 ? data.refreshedAtMatch : null;
       this.offers = Array.isArray(data.offers)
         ? data.offers.filter(o => this.db.getById(o?.cardId) && !isBannedCard(o.cardId) && Number.isSafeInteger(o.price) && o.price > 0 && typeof o.id === "string").slice(0, OFFER_COUNT)
         : [];
@@ -57,28 +66,41 @@ export class CampaignShop {
     try {
       this.storage?.setItem(this.storageKey, JSON.stringify({
         version: SHOP_VERSION, inventory: this.inventory, offers: this.offers, nextOfferId: this.nextOfferId,
-        starterInventoryInitialized: this.starterInventoryInitialized
+        starterInventoryInitialized: this.starterInventoryInitialized, refreshedAtMatch: this.refreshedAtMatch
       }));
     } catch { /* Il negozio resta utilizzabile nella sessione corrente. */ }
   }
 
+  /**
+   * Estrae e rimuove da `pool` una carta a caso. Le carte che possiedi già hanno meno probabilità
+   * di uscire (peso 1 / (1 + copie possedute)), così offerte e booster evitano i doppioni.
+   */
   #randomCard(pool) {
     if (!pool.length) return null;
-    const index = Math.min(pool.length - 1, Math.max(0, Math.floor(this.rng() * pool.length)));
+    const weights = pool.map(card => 1 / (1 + (this.inventory[card.id] ?? 0)));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    const roll = Math.min(Math.max(this.rng(), 0), 1 - Number.EPSILON) * total;
+    let index = weights.length - 1;
+    for (let i = 0, acc = 0; i < weights.length; i += 1) {
+      acc += weights[i];
+      if (roll < acc) { index = i; break; }
+    }
     return pool.splice(index, 1)[0];
   }
 
-  #makeOffer() {
+  #makeOffer(excluded = new Set()) {
     const alreadyOffered = new Set(this.offers.map(offer => offer.cardId));
     const eligible = this.cards.filter(card => SHOP_PRICES[card.rarity] && !alreadyOffered.has(card.id));
-    const card = this.#randomCard([...eligible]);
+    // Se possibile non ripropone le carte appena rimosse; se non ce ne sono altre, le riammette.
+    const fresh = eligible.filter(card => !excluded.has(card.id));
+    const card = this.#randomCard(fresh.length ? fresh : [...eligible]);
     if (!card) return null;
     return { id: `single-${this.nextOfferId++}`, cardId: card.id, price: SHOP_PRICES[card.rarity] };
   }
 
-  #refillOffers() {
+  #refillOffers(excluded) {
     while (this.offers.length < OFFER_COUNT) {
-      const offer = this.#makeOffer();
+      const offer = this.#makeOffer(excluded);
       if (!offer) break;
       this.offers.push(offer);
     }
@@ -114,6 +136,52 @@ export class CampaignShop {
     this.#save();
   }
 
+  /** Sostituisce tutte le offerte con carte nuove (diverse da quelle appena rimosse, se possibile). */
+  refreshOffers() {
+    const previous = new Set(this.offers.map(offer => offer.cardId));
+    this.offers = [];
+    this.#refillOffers(previous);
+    return this.getOffers();
+  }
+
+  /**
+   * Rinnova le offerte una volta per ogni duello completato dalla campagna. Il numero di duelli
+   * dell'ultimo rinnovo è salvato, quindi ricaricare la pagina non cambia le offerte; al primo
+   * utilizzo (anche con un salvataggio precedente) lo registra senza rinnovare.
+   */
+  syncWithCampaign(campaign) {
+    const matches = campaign.getProfile().completedMatches;
+    if (this.refreshedAtMatch === matches) return false;
+    const shouldRefresh = this.refreshedAtMatch !== null && matches > this.refreshedAtMatch;
+    this.refreshedAtMatch = matches;
+    if (shouldRefresh) this.refreshOffers(); else this.#save();
+    return shouldRefresh;
+  }
+
+  /** Prezzo di vendita di una carta, o null se la carta non si può vendere. */
+  getSellPrice(card) {
+    if (!card || isBannedCard(card) || isBasicLand(card)) return null;
+    return SELL_PRICES[card.rarity] ?? null;
+  }
+
+  /**
+   * Vende una copia. `keep` è il numero di copie da non toccare (ad esempio quelle nel mazzo),
+   * così il mazzo resta sempre valido dopo una vendita.
+   */
+  sellCard(cardId, campaign, { keep = 0 } = {}) {
+    if (!Number.isSafeInteger(keep) || keep < 0) throw new TypeError("keep deve essere un intero non negativo.");
+    const card = this.db.getById(cardId);
+    const owned = this.inventory[cardId] ?? 0;
+    if (!card || owned <= 0) return { ok: false, reason: "not_owned" };
+    const price = this.getSellPrice(card);
+    if (price === null) return { ok: false, reason: "not_sellable" };
+    if (owned - 1 < keep) return { ok: false, reason: "reserved" };
+    campaign.addCredits(price);
+    if (owned === 1) delete this.inventory[cardId]; else this.inventory[cardId] = owned - 1;
+    this.#save();
+    return { ok: true, card, price, credits: campaign.getProfile().credits, remaining: owned - 1 };
+  }
+
   buySingle(offerId, campaign) {
     const index = this.offers.findIndex(offer => offer.id === offerId);
     if (index < 0) return { ok: false, reason: "offer_unavailable" };
@@ -133,7 +201,7 @@ export class CampaignShop {
     const slots = ["rare", "uncommon", "uncommon", "uncommon", ...Array(11).fill("common")];
     for (const rarity of slots) {
       let pool = remaining.filter(card => card.rarity === rarity);
-      if (!pool.length) pool = remaining;
+      if (!pool.length) pool = remaining.slice();
       const card = this.#randomCard(pool);
       if (!card) break;
       pack.push(card);
