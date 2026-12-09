@@ -126,13 +126,14 @@ npm install
 npm run dev
 ```
 
-Apri l'indirizzo locale mostrato da Vite (normalmente `http://localhost:5173`). La pagina iniziale avvia un duello single-player: mazzo verde contro avversario automatico rosso. `lab.html` conserva la Phase Integration Lab sperimentale.
+Apri l'indirizzo locale mostrato da Vite (normalmente `http://localhost:5173`). La pagina iniziale avvia un duello single-player: mazzo verde contro un avversario automatico scelto tra quelli sbloccati (all'inizio il Custode della Montagna, rosso). `lab.html` conserva la Phase Integration Lab sperimentale.
 
 Per creare una build statica: `npm run build`; i file risultanti sono nella cartella `dist/`.
 
 ## Contenuto del prototipo
 
 - Progressione campagna persistente di base: crediti e risultati dei duelli.
+- Scala di quattro avversari con mazzi, stili d'IA (aggressivo/prudente) e ricompense diverse: vedi `docs/OPPONENTS.md`.
 
 - Catalogo locale completo delle 295 carte Alpha.
 - Partita 1 contro 1, mano iniziale di sette carte e mazzi demo da 40 carte.

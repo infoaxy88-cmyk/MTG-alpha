@@ -1,0 +1,78 @@
+import { isBannedCard } from "../cards/BannedCards.js";
+
+/**
+ * Registro degli avversari della campagna.
+ * Fonte unica per nome, mazzo, stile dell'IA e ricompensa: per aggiungere un
+ * avversario basta aggiungere un profilo in fondo alla scala.
+ *
+ * La scala è ordinata per difficoltà crescente: l'avversario N si sblocca
+ * sconfiggendo l'avversario N-1 (vedi OpponentLadder).
+ */
+export const OPPONENT_DECK_SIZE = 40;
+export const OPPONENT_LANDS = 20;
+export const AI_STYLE_IDS = Object.freeze(["aggressive", "cautious"]);
+
+function deepFreeze(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
+export const OPPONENTS = deepFreeze([
+  {
+    id: "mountain-keeper", name: "Custode della Montagna", shortName: "Custode", initial: "C", colorLabel: "Rosso",
+    aiStyle: "aggressive", reward: 10, landName: "Mountain",
+    // Mazzo storico del prototipo, invariato.
+    creatures: [["Mons's Goblin Raiders", 8], ["Hill Giant", 4], ["Fire Elemental", 4], ["Shivan Dragon", 4]]
+  },
+  {
+    id: "island-mage", name: "Mago dell'Isola", shortName: "Mago", initial: "M", colorLabel: "Blu",
+    aiStyle: "cautious", reward: 12, landName: "Island",
+    creatures: [["Merfolk of the Pearl Trident", 4], ["Phantom Monster", 4], ["Water Elemental", 4], ["Air Elemental", 4], ["Mahamoti Djinn", 4]]
+  },
+  {
+    id: "swamp-necromancer", name: "Negromante della Palude", shortName: "Negromante", initial: "N", colorLabel: "Nero",
+    aiStyle: "aggressive", reward: 15, landName: "Swamp",
+    creatures: [["Scathe Zombies", 4], ["Black Knight", 4], ["Drudge Skeletons", 4], ["Bog Wraith", 4], ["Sengir Vampire", 4]]
+  },
+  {
+    id: "plains-knight", name: "Cavaliere della Pianura", shortName: "Cavaliere", initial: "V", colorLabel: "Bianco",
+    aiStyle: "cautious", reward: 20, landName: "Plains",
+    creatures: [["Savannah Lions", 4], ["White Knight", 4], ["Pearled Unicorn", 4], ["Northern Paladin", 4], ["Serra Angel", 4]]
+  }
+]);
+
+export function listOpponents() { return OPPONENTS; }
+
+export function getOpponentById(id) {
+  return OPPONENTS.find(opponent => opponent.id === id) ?? null;
+}
+
+/**
+ * Costruisce la lista di id carta del mazzo di un avversario.
+ * Lancia un errore se una carta manca dal catalogo, è bandita o il mazzo non
+ * ha esattamente 40 carte: meglio fallire subito che iniziare un duello rotto.
+ */
+export function buildOpponentDeck(opponent, cardDatabase) {
+  if (!opponent || typeof opponent !== "object") throw new TypeError("Profilo avversario non valido.");
+  if (!cardDatabase || typeof cardDatabase.getByName !== "function") throw new TypeError("cardDatabase non valido.");
+  const resolve = name => {
+    const card = cardDatabase.getByName(name)[0];
+    if (!card) throw new Error(`Carta non trovata nel catalogo Alpha: ${name}`);
+    if (isBannedCard(card)) throw new Error(`Carta bandita nel mazzo di ${opponent.name}: ${name}`);
+    return card.id;
+  };
+  const ids = [];
+  const landId = resolve(opponent.landName);
+  for (let i = 0; i < OPPONENT_LANDS; i += 1) ids.push(landId);
+  for (const [name, count] of opponent.creatures) {
+    const id = resolve(name);
+    for (let i = 0; i < count; i += 1) ids.push(id);
+  }
+  if (ids.length !== OPPONENT_DECK_SIZE) {
+    throw new Error(`Il mazzo di ${opponent.name} contiene ${ids.length} carte invece di ${OPPONENT_DECK_SIZE}.`);
+  }
+  return ids;
+}
