@@ -22,7 +22,8 @@ describe("Phase board projection v0.35", () => {
 
   it("uses native field names and does not infer a player's identity", () => {
     const model = projectPhaseBoard({ state: { players: [{ id: 2, life: 20 }] }, derived: {} });
-    expect(model.players[0].label).toBe("Elemento 1");
+    expect(model.players[0].label).toBe("Elemento 2"); // usa l'id nativo
+    expect(model.players[0].label).not.toMatch(/Giocatore|Player/);
     expect(model.players[0].fields).toContainEqual({ key: "life", value: "20" });
   });
 

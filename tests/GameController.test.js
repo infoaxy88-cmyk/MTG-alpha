@@ -56,7 +56,10 @@ describe("GameController e azioni legali", () => {
     expect(artifact.zone).toBe("hand");
   });
   it("azzera il conteggio terre all'inizio del turno del giocatore", () => {
-    const { state, turns } = setup();
+    const { state, zones } = setup();
+    // Un TurnManager con ZoneManager e carte da pescare: con la biblioteca vuota la pescata fa perdere la partita.
+    for (const playerId of ["p1", "p2"]) for (let i = 0; i < 3; i++) zones.createInstance("forest", playerId, "library");
+    const turns = new TurnManager(state, { zoneManager: zones });
     state.getPlayer("p2").landsPlayedThisTurn = 1;
     for (let i = 0; i < state.phaseSequence.length; i++) turns.advancePhase();
     expect(state.turn.activePlayerId).toBe("p2");
@@ -80,13 +83,19 @@ describe("Lancio controllato delle stregonerie", () => {
     expect(controller.getLegalActions("p1")).toContainEqual(expect.objectContaining({
       type: "cast_sorcery", instanceId: spell.instanceId, cardId: "bolt"
     }));
-    const result = controller.dispatch("p1", {
+    const cast = controller.dispatch("p1", {
       type: "cast_sorcery", instanceId: spell.instanceId
     });
+    expect(cast.ok).toBe(true);
+    // La magia va sulla pila: il mana è pagato, ma l'effetto arriva solo quando entrambi passano la priorità.
+    expect(spell.zone).toBe("hand");
+    expect(state.getPlayer("p2").life).toBe(20);
+    expect(state.getPlayer("p1").manaPool).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
+    controller.dispatch("p2", { type: "pass_priority" });
+    const result = controller.dispatch("p1", { type: "pass_priority" });
     expect(result.ok).toBe(true);
     expect(state.getPlayer("p2").life).toBe(17);
     expect(spell.zone).toBe("graveyard");
-    expect(state.getPlayer("p1").manaPool).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
     expect(result.events.map(event => event.type)).toContain("spell_resolved");
   });
 
@@ -122,11 +131,14 @@ describe("Lancio controllato delle stregonerie", () => {
     state.turn.phase = "main";
     mana.addMana("p1", "R", 1);
     mana.addMana("p1", "C", 1);
-    const before = state.snapshot();
-    const result = controller.dispatch("p1", {
-      type: "cast_sorcery", instanceId: spell.instanceId
-    });
+    expect(controller.dispatch("p1", { type: "cast_sorcery", instanceId: spell.instanceId }).ok).toBe(true);
+    controller.dispatch("p2", { type: "pass_priority" });
+    // Il resolver gira alla risoluzione e lancia un errore dopo aver modificato la vita di p1.
+    const result = controller.dispatch("p1", { type: "pass_priority" });
     expect(result.ok).toBe(false);
-    expect(state.snapshot()).toEqual(before);
+    // Gli effetti parziali del resolver non restano applicati; la magia resta sulla pila (la pila non viene ripristinata).
+    expect(state.getPlayer("p1").life).toBe(20);
+    expect(spell.zone).toBe("hand");
+    expect(state.priority.stack).toHaveLength(1);
   });
 });

@@ -15,7 +15,7 @@ const db = { getById: id => cards.find(card => card.id === id) ?? null };
 function setup() {
   const state = new GameState({ players: [{ id: "p1" }, { id: "p2" }] });
   const zones = new ZoneManager(state, db);
-  const turns = new TurnManager(state);
+  const turns = new TurnManager(state, { zoneManager: zones });
   const mana = new ManaManager(state);
   const controller = new GameController({ gameState: state, zoneManager: zones, turnManager: turns, cardDatabase: db, manaManager: mana });
   state.turn.phase = "main";
@@ -28,7 +28,10 @@ describe("Permanenti", () => {
     const bear = zones.createInstance("bear", "p1", "hand");
     mana.addMana("p1", "G", 1); mana.addMana("p1", "C", 1);
     expect(controller.getLegalActions("p1")).toContainEqual(expect.objectContaining({ type: "cast_permanent", instanceId: bear.instanceId }));
-    const result = controller.dispatch("p1", { type: "cast_permanent", instanceId: bear.instanceId });
+    expect(controller.dispatch("p1", { type: "cast_permanent", instanceId: bear.instanceId }).ok).toBe(true);
+    expect(bear.zone).toBe("hand"); // sulla pila: entra in campo solo quando la magia si risolve
+    controller.dispatch("p2", { type: "pass_priority" });
+    const result = controller.dispatch("p1", { type: "pass_priority" });
     expect(result.ok).toBe(true);
     expect(bear.zone).toBe("battlefield");
     expect(bear.controllerId).toBe("p1");
@@ -47,13 +50,22 @@ describe("Permanenti", () => {
   });
 
   it("non consente di tappare una creatura nel turno in cui è entrata; lo consente dal turno successivo del controllore", () => {
-    const { zones, turns, controller, mana } = setup();
+    const { state, zones, turns, controller, mana } = setup();
     const bear = zones.createInstance("bear", "p1", "hand");
     mana.addMana("p1", "G", 1); mana.addMana("p1", "C", 1);
     controller.dispatch("p1", { type: "cast_permanent", instanceId: bear.instanceId });
+    controller.dispatch("p2", { type: "pass_priority" });
+    controller.dispatch("p1", { type: "pass_priority" });
+    expect(bear.zone).toBe("battlefield");
     expect(controller.getLegalActions("p1").some(a => a.type === "tap_creature")).toBe(false);
-    for (let i = 0; i < 6; i++) turns.advancePhase();
-    for (let i = 0; i < 6; i++) turns.advancePhase();
+    // Con la biblioteca vuota la pescata fa perdere la partita: servono carte da pescare.
+    for (const playerId of ["p1", "p2"]) for (let i = 0; i < 6; i++) zones.createInstance("rock", playerId, "library");
+    // Avanza fino al turno successivo del controllore (p1), dopo il turno dell'avversario.
+    for (let i = 0; i < 40 && !(state.turn.number === 3 && state.turn.activePlayerId === "p1"); i++) turns.advancePhase();
+    state.turn.phase = "main";
+    // Dopo la risoluzione la finestra di priorità resta aperta a pila vuota: si chiude con due passaggi.
+    controller.dispatch("p1", { type: "pass_priority" });
+    controller.dispatch("p2", { type: "pass_priority" });
     expect(controller.getLegalActions("p1").some(a => a.type === "tap_creature" && a.instanceId === bear.instanceId)).toBe(true);
   });
 

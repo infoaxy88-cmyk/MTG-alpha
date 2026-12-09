@@ -19,6 +19,7 @@ describe("Inneschi di mantenimento esplicitamente implementati", () => {
     expect(state.turn.phase).toBe("upkeep");
     expect(state.getPlayer("p1").life).toBe(19);
     expect(state.getPlayer("p2").life).toBe(20);
-    expect(result.events.some(event => event.type === "copper_tablet_upkeep_damage" && event.amount === 1)).toBe(true);
+    // L'innesco passa dal sistema generico di upkeep, che emette upkeep_effect_resolved.
+    expect(result.events.some(event => event.type === "upkeep_effect_resolved" && event.cardId === "LEA-238" && event.effect === "damage_active_player" && event.amount === 1)).toBe(true);
   });
 });
