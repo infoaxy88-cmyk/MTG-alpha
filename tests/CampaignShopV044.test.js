@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import cardData from "../src/data/cards-alpha.json";
 import { CardDatabase } from "../src/cards/CardDatabase.js";
 import { CampaignProgression } from "../src/campaign/CampaignProgression.js";
-import { CampaignShop, BOOSTER_PRICE, SHOP_PRICES } from "../src/campaign/CampaignShop.js";
+import { CampaignShop, BOOSTER_TYPES, SHOP_PRICES } from "../src/campaign/CampaignShop.js";
 
 function createStorage() {
   const values = new Map();
@@ -49,19 +49,19 @@ describe("CampaignShop v0.44", () => {
     expect(campaign.getProfile().credits).toBe(20 - result.price);
   });
 
-  it("opens a 15-card booster with the intended rarity distribution", () => {
+  it("opens the default (Misto) booster with the intended rarity distribution", () => {
     const { shop, campaign, db } = setup({ rng: () => 0.11 });
-    campaign.recordMatch({ playerWon: true });
     campaign.recordMatch({ playerWon: true });
     campaign.recordMatch({ playerWon: true });
     const result = shop.buyBooster(campaign);
     expect(result.ok).toBe(true);
-    expect(result.cards).toHaveLength(15);
+    expect(result.type.id).toBe("mix");
+    expect(result.cards).toHaveLength(10);
     expect(result.cards.filter(card => card.rarity === "rare")).toHaveLength(1);
     expect(result.cards.filter(card => card.rarity === "uncommon")).toHaveLength(3);
-    expect(result.cards.filter(card => card.rarity === "common")).toHaveLength(11);
-    expect(shop.getCollectionSize()).toBe(15);
-    expect(campaign.getProfile().credits).toBe(30 - BOOSTER_PRICE);
+    expect(result.cards.filter(card => card.rarity === "common")).toHaveLength(6);
+    expect(shop.getCollectionSize()).toBe(10);
+    expect(campaign.getProfile().credits).toBe(20 - BOOSTER_TYPES.mix.price);
     expect(result.cards.every(card => db.getById(card.id))).toBe(true);
   });
 

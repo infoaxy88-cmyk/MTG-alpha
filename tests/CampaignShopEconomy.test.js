@@ -3,7 +3,7 @@ import cardData from "../src/data/cards-alpha.json";
 import { CardDatabase } from "../src/cards/CardDatabase.js";
 import { isBannedCard } from "../src/cards/BannedCards.js";
 import { CampaignProgression } from "../src/campaign/CampaignProgression.js";
-import { CampaignShop, BOOSTER_PRICE, SELL_PRICES, SHOP_PRICES } from "../src/campaign/CampaignShop.js";
+import { CampaignShop, BOOSTER_TYPES, SELL_PRICES, SHOP_PRICES, getBoosterSellValue } from "../src/campaign/CampaignShop.js";
 import { DeckBuilder, isBasicLand } from "../src/campaign/DeckBuilder.js";
 
 const KEY = "magic-alpha-shop-v1";
@@ -52,13 +52,21 @@ describe("CampaignProgression.addCredits", () => {
 });
 
 describe("CampaignShop — sell prices", () => {
-  it("sells uncommons and rares for less than they cost", () => {
-    for (const rarity of Object.keys(SELL_PRICES)) expect(SELL_PRICES[rarity]).toBeLessThan(SHOP_PRICES[rarity]);
+  it("sells uncommons and rares for a small fraction of what they cost", () => {
+    for (const rarity of Object.keys(SELL_PRICES)) {
+      expect(SELL_PRICES[rarity]).toBeGreaterThan(0);
+      expect(SELL_PRICES[rarity] * 4).toBeLessThanOrEqual(SHOP_PRICES[rarity]);
+    }
   });
 
-  it("makes it impossible to profit by selling the contents of a booster", () => {
-    const best = SELL_PRICES.rare * 1 + SELL_PRICES.uncommon * 3 + (SELL_PRICES.common ?? 0) * 11;
-    expect(best).toBeLessThan(BOOSTER_PRICE);
+  it("makes it impossible to profit by selling the contents of any booster", () => {
+    for (const type of Object.values(BOOSTER_TYPES)) {
+      expect(getBoosterSellValue(type)).toBeLessThan(type.price);
+    }
+  });
+
+  it("never buys commons back, so common-heavy boosters cannot be farmed", () => {
+    expect(SELL_PRICES.common).toBeUndefined();
   });
 
   it("does not buy commons, basic lands or banned cards", () => {
@@ -218,23 +226,85 @@ describe("CampaignShop — fewer duplicates", () => {
     // entrerebbero in collezione e il loro peso scenderebbe, falsando la media.
     for (let seed = 1; seed <= packs; seed += 1) {
       const { shop, campaign } = setup({ rng: mulberry(seed), inventory });
-      campaign.addCredits(BOOSTER_PRICE);
-      const pack = shop.buyBooster(campaign).cards;
+      campaign.addCredits(BOOSTER_TYPES.uncommon.price);
+      const pack = shop.buyBooster(campaign, "uncommon").cards;
       expect(new Set(pack.map(card => card.id)).size).toBe(pack.length);
       fromUnowned += pack.filter(card => unowned.has(card.id)).length;
     }
-    // Senza pesi: 3 slot x 5/95 ≈ 0,16 per booster. Con i pesi è circa quattro volte tanto.
-    expect(fromUnowned / packs).toBeGreaterThan(0.4);
+    // Senza pesi: 5 slot x 5/95 ≈ 0,26 per booster. Con i pesi è circa quattro volte tanto.
+    expect(fromUnowned / packs).toBeGreaterThan(0.6);
+  });
+});
+
+describe("CampaignShop — booster types", () => {
+  const priceOfSingles = type => Object.entries(type.slots).reduce((sum, [rarity, count]) => sum + SHOP_PRICES[rarity] * count, 0);
+  const rarityCounts = cards => cards.reduce((acc, card) => ({ ...acc, [card.rarity]: (acc[card.rarity] ?? 0) + 1 }), {});
+
+  it("offers the four requested booster types with the requested contents", () => {
+    expect(Object.keys(BOOSTER_TYPES)).toEqual(["common", "uncommon", "rare", "mix"]);
+    expect(BOOSTER_TYPES.rare.slots).toEqual({ rare: 2 });
+    expect(BOOSTER_TYPES.uncommon.slots).toEqual({ uncommon: 5 });
+    expect(BOOSTER_TYPES.common.slots).toEqual({ common: 10 });
+    expect(BOOSTER_TYPES.mix.slots).toEqual({ rare: 1, uncommon: 3, common: 6 });
+    expect(setup().shop.getBoosterTypes()).toHaveLength(4);
+    expect(new Set(Object.values(BOOSTER_TYPES).map(type => type.name)).size).toBe(4);
   });
 
-  it("still opens a correctly shaped booster", () => {
-    const { shop, campaign } = setup({ rng: mulberry(8) });
-    campaign.addCredits(BOOSTER_PRICE);
-    const pack = shop.buyBooster(campaign).cards;
-    expect(pack).toHaveLength(15);
-    expect(pack.filter(card => card.rarity === "rare")).toHaveLength(1);
-    expect(pack.filter(card => card.rarity === "uncommon")).toHaveLength(3);
-    expect(pack.filter(card => card.rarity === "common")).toHaveLength(11);
-    expect(pack.some(isBannedCard)).toBe(false);
+  it("prices every booster below the sum of its cards as singles, and keeps prices modest", () => {
+    for (const type of Object.values(BOOSTER_TYPES)) {
+      expect(Number.isSafeInteger(type.price) && type.price > 0).toBe(true);
+      expect(type.price).toBeLessThan(priceOfSingles(type));
+      expect(type.price).toBeLessThanOrEqual(15);
+    }
+  });
+
+  it("charges the price of the booster type that was bought", () => {
+    for (const type of Object.values(BOOSTER_TYPES)) {
+      const { shop, campaign } = setup({ rng: mulberry(1) });
+      campaign.addCredits(type.price + 3);
+      const result = shop.buyBooster(campaign, type.id);
+      expect(result).toMatchObject({ ok: true, price: type.price, credits: 3 });
+      expect(campaign.getProfile().credits).toBe(3);
+    }
+  });
+
+  it("opens each type with exactly its slots, distinct cards and nothing banned", () => {
+    for (const type of Object.values(BOOSTER_TYPES)) {
+      for (let seed = 1; seed <= 20; seed += 1) {
+        const { shop, campaign } = setup({ rng: mulberry(seed) });
+        campaign.addCredits(type.price);
+        const { cards } = shop.buyBooster(campaign, type.id);
+        expect(rarityCounts(cards)).toEqual(type.slots);
+        expect(new Set(cards.map(card => card.id)).size).toBe(cards.length);
+        expect(cards.some(isBannedCard)).toBe(false);
+        expect(shop.getCollectionSize()).toBe(cards.length);
+      }
+    }
+  });
+
+  it("can include basic lands in the commons booster", () => {
+    let withLand = 0;
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const { shop, campaign } = setup({ rng: mulberry(seed) });
+      campaign.addCredits(BOOSTER_TYPES.common.price);
+      if (shop.buyBooster(campaign, "common").cards.some(isBasicLand)) withLand += 1;
+    }
+    expect(withLand).toBeGreaterThan(0);
+  });
+
+  it("defaults to the Misto booster", () => {
+    const { shop, campaign } = setup({ rng: mulberry(2) });
+    campaign.addCredits(BOOSTER_TYPES.mix.price);
+    expect(shop.buyBooster(campaign).type.id).toBe("mix");
+  });
+
+  it("rejects unknown types and missing credits without charging anything", () => {
+    const { shop, campaign } = setup();
+    campaign.addCredits(BOOSTER_TYPES.rare.price - 1);
+    expect(shop.buyBooster(campaign, "gold")).toMatchObject({ ok: false, reason: "unknown_booster" });
+    expect(shop.buyBooster(campaign, "constructor")).toMatchObject({ ok: false, reason: "unknown_booster" });
+    expect(shop.buyBooster(campaign, "rare")).toMatchObject({ ok: false, reason: "insufficient_credits", price: BOOSTER_TYPES.rare.price });
+    expect(campaign.getProfile().credits).toBe(BOOSTER_TYPES.rare.price - 1);
+    expect(shop.getCollectionSize()).toBe(0);
   });
 });

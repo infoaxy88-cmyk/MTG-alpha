@@ -2,13 +2,31 @@ import { isBannedCard } from "../cards/BannedCards.js";
 import { isBasicLand } from "./DeckBuilder.js";
 const SHOP_VERSION = 1;
 export const SHOP_PRICES = Object.freeze({ common: 3, uncommon: 6, rare: 12 });
-export const BOOSTER_PRICE = 15;
 /**
- * Prezzi di vendita. I comuni e le terre base non si vendono: un booster contiene 11 comuni e
- * rivenderli renderebbe conveniente comprare booster solo per rivenderli. Con questi valori un
- * booster rende al massimo 1 rara + 3 non comuni = 10 crediti, meno dei 15 che costa.
+ * Tipi di booster. `slots` indica quante carte di ciascuna rarità contiene. I "comuni" includono
+ * le terre base (hanno rarità comune). I prezzi stanno sotto la somma dei prezzi delle singole e
+ * lo sconto cresce con la quantità di carte comuni: più il booster garantisce carte rare, meno
+ * conviene rispetto alle singole.
  */
-export const SELL_PRICES = Object.freeze({ uncommon: 2, rare: 4 });
+export const BOOSTER_TYPES = Object.freeze({
+  common: Object.freeze({ id: "common", name: "Booster Comuni e Terre", price: 6, slots: Object.freeze({ common: 10 }) }),
+  uncommon: Object.freeze({ id: "uncommon", name: "Booster Non comuni", price: 9, slots: Object.freeze({ uncommon: 5 }) }),
+  rare: Object.freeze({ id: "rare", name: "Booster Rare", price: 14, slots: Object.freeze({ rare: 2 }) }),
+  mix: Object.freeze({ id: "mix", name: "Booster Misto", price: 15, slots: Object.freeze({ rare: 1, uncommon: 3, common: 6 }) })
+});
+export const DEFAULT_BOOSTER_TYPE = "mix";
+/**
+ * Prezzi di vendita, volutamente bassi (circa un sesto del prezzo di acquisto). I comuni e le terre
+ * base non si vendono: ogni booster ne contiene molti e rivenderli renderebbe conveniente comprare
+ * booster solo per rivenderli. Con questi valori nessun booster rende più di 5 crediti, contro un
+ * prezzo di almeno 6 (vedi `getBoosterSellValue`).
+ */
+export const SELL_PRICES = Object.freeze({ uncommon: 1, rare: 2 });
+
+/** Il massimo che si può ricavare rivendendo tutte le carte di un booster, nel caso migliore. */
+export function getBoosterSellValue(type) {
+  return Object.entries(type.slots).reduce((sum, [rarity, count]) => sum + (SELL_PRICES[rarity] ?? 0) * count, 0);
+}
 const OFFER_COUNT = 3;
 
 function browserStorage() {
@@ -194,21 +212,24 @@ export class CampaignShop {
     return { ok: true, card, price: offer.price, credits: campaign.getProfile().credits };
   }
 
-  buyBooster(campaign) {
-    if (!campaign.spendCredits(BOOSTER_PRICE)) return { ok: false, reason: "insufficient_credits", price: BOOSTER_PRICE };
+  getBoosterTypes() { return Object.values(BOOSTER_TYPES); }
+
+  buyBooster(campaign, typeId = DEFAULT_BOOSTER_TYPE) {
+    const type = Object.hasOwn(BOOSTER_TYPES, typeId) ? BOOSTER_TYPES[typeId] : null;
+    if (!type) return { ok: false, reason: "unknown_booster" };
+    if (!campaign.spendCredits(type.price)) return { ok: false, reason: "insufficient_credits", price: type.price };
     const remaining = this.cards.filter(card => SHOP_PRICES[card.rarity]);
     const pack = [];
-    const slots = ["rare", "uncommon", "uncommon", "uncommon", ...Array(11).fill("common")];
-    for (const rarity of slots) {
-      let pool = remaining.filter(card => card.rarity === rarity);
-      if (!pool.length) pool = remaining.slice();
-      const card = this.#randomCard(pool);
-      if (!card) break;
-      pack.push(card);
-      const originalIndex = remaining.findIndex(item => item.id === card.id);
-      if (originalIndex >= 0) remaining.splice(originalIndex, 1);
+    for (const [rarity, count] of Object.entries(type.slots)) {
+      for (let i = 0; i < count; i += 1) {
+        // Mai carte di un'altra rarità: se il pool fosse esaurito il booster resterebbe più corto.
+        const card = this.#randomCard(remaining.filter(item => item.rarity === rarity));
+        if (!card) break;
+        pack.push(card);
+        remaining.splice(remaining.findIndex(item => item.id === card.id), 1);
+      }
     }
     this.#addCards(pack);
-    return { ok: true, cards: pack, price: BOOSTER_PRICE, credits: campaign.getProfile().credits };
+    return { ok: true, type, cards: pack, price: type.price, credits: campaign.getProfile().credits };
   }
 }

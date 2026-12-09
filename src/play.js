@@ -7,7 +7,7 @@ import { ManaManager } from "./engine/ManaManager.js";
 import { GameController } from "./engine/GameController.js";
 import { runDemoAiTurn } from "./engine/DemoAiRunner.js";
 import { CampaignProgression } from "./campaign/CampaignProgression.js";
-import { CampaignShop, BOOSTER_PRICE } from "./campaign/CampaignShop.js";
+import { CampaignShop } from "./campaign/CampaignShop.js";
 import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
 
 const db = new CardDatabase(cardData);
@@ -262,19 +262,34 @@ function renderDeckEditor() {
   }
 }
 
+function describeBooster(type) {
+  const labels = { common: ["comune", "comuni"], uncommon: ["non comune", "non comuni"], rare: ["rara", "rare"] };
+  const parts = Object.entries(type.slots).map(([rarity, count]) => `${count} ${labels[rarity]?.[count === 1 ? 0 : 1] ?? rarity}${rarity === "common" ? " (terre incluse)" : ""}`);
+  return parts.join(", ");
+}
+
 function renderShop() {
   shop.syncWithCampaign(campaign); // rinnova le offerte una volta per duello completato
   const profile = campaign.getProfile();
   $("shop-credits").textContent = String(profile.credits);
-  $("buy-booster").disabled = profile.credits < BOOSTER_PRICE;
-  $("buy-booster").onclick = () => {
-    const result = shop.buyBooster(campaign);
-    if (!result.ok) { addLog("Negozio: crediti insufficienti per acquistare un booster."); render(); return; }
-    const names = result.cards.map(card => card.name);
-    $("booster-result").textContent = `Booster aperto (${result.cards.length} carte): ${names.join(" · ")}`;
-    addLog(`Negozio: booster acquistato per ${result.price} crediti (${result.cards.length} carte aggiunte alla collezione).`);
-    render();
-  };
+  const boosterList = $("booster-list"); boosterList.replaceChildren();
+  for (const type of shop.getBoosterTypes()) {
+    const row = document.createElement("div"); row.className = "booster-option";
+    const details = document.createElement("div"); details.className = "booster-option-details";
+    const name = document.createElement("strong"); name.textContent = type.name;
+    const meta = document.createElement("span"); meta.textContent = describeBooster(type);
+    details.append(name, meta);
+    const buy = document.createElement("button"); buy.type = "button"; buy.className = "shop-buy small"; buy.textContent = `${type.price} cr`; buy.disabled = profile.credits < type.price;
+    buy.title = `Acquista: ${type.name}`;
+    buy.addEventListener("click", () => {
+      const result = shop.buyBooster(campaign, type.id);
+      if (!result.ok) { addLog(`Negozio: crediti insufficienti per acquistare ${type.name}.`); render(); return; }
+      $("booster-result").textContent = `${type.name} aperto (${result.cards.length} carte): ${result.cards.map(card => card.name).join(" · ")}`;
+      addLog(`Negozio: ${type.name} acquistato per ${result.price} crediti (${result.cards.length} carte aggiunte alla collezione).`);
+      render();
+    });
+    row.append(details, buy); boosterList.append(row);
+  }
   const offersTarget = $("single-offers");
   offersTarget.replaceChildren();
   for (const offer of shop.getOffers()) {
