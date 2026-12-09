@@ -78,7 +78,11 @@ describe("Sistema generico degli inneschi di upkeep", () => {
     expect(state.getPlayer("p1").life).toBe(19);
     state.turn.phase = "end";
     state.turn.phaseIndex = state.phaseSequence.length - 1;
-    turns.advancePhase();
+    turns.advancePhase(); // inizia il turno di p2 (fase di untap)
+    expect(state.turn.activePlayerId).toBe("p2");
+    expect(state.getPlayer("p2").life).toBe(20);
+    turns.advancePhase(); // upkeep di p2: Copper Tablet lo colpisce
+    expect(state.turn.phase).toBe("upkeep");
     expect(state.getPlayer("p2").life).toBe(19);
   });
 });

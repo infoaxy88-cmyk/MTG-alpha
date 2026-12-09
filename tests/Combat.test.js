@@ -97,6 +97,8 @@ describe("Combattimento base", () => {
   it("non consente di attaccare con una creatura entrata nello stesso turno", () => {
     const { state, zones, controller } = setup();
     const bear = zones.createInstance("bear", "p1", "battlefield");
+    // createInstance lascia enteredBattlefieldTurn a null (= "è qui da sempre"): qui la creatura è appena entrata.
+    bear.enteredBattlefieldTurn = state.turn.number;
     state.turn.phase = "declare_attackers";
     expect(controller.getLegalActions("p1").some(a => a.instanceId === bear.instanceId && a.type === "declare_attacker")).toBe(false);
   });

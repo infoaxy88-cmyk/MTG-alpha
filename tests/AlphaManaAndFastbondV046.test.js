@@ -36,8 +36,9 @@ describe("v0.46 — Fastbond e mana degli Elfi di Llanowar", () => {
   });
 
   it("Llanowar Elves non può attivare il costo TAP nel turno in cui entra", () => {
-    const { zones, controller } = setup();
+    const { state, zones, controller } = setup();
     const elf = zones.createInstance("LEA-210", "p1", "battlefield");
+    elf.enteredBattlefieldTurn = state.turn.number; // appena entrata: createInstance lascia null (= "è qui da sempre")
     expect(controller.getLegalActions("p1").some(a => a.type === "activate_ability" && a.instanceId === elf.instanceId)).toBe(false);
   });
 
