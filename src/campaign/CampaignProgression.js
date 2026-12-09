@@ -53,13 +53,15 @@ export class CampaignProgression {
     return this.getProfile();
   }
 
-  recordMatch({ playerWon }) {
+  /** `reward` (opzionale) sostituisce la ricompensa di default per questa vittoria, ad esempio quella dell'avversario affrontato. */
+  recordMatch({ playerWon, reward = this.victoryReward }) {
     if (typeof playerWon !== "boolean") throw new TypeError("playerWon deve essere booleano.");
+    if (!Number.isSafeInteger(reward) || reward < 0) throw new TypeError("reward deve essere un intero non negativo.");
     this.profile.completedMatches += 1;
     let earnedCredits = 0;
     if (playerWon) {
       this.profile.victories += 1;
-      earnedCredits = this.victoryReward;
+      earnedCredits = reward;
       this.profile.credits += earnedCredits;
     } else {
       this.profile.defeats += 1;

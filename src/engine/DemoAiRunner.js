@@ -1,5 +1,11 @@
-/** Drives the demo opponent through its turn while preserving meaningful human response windows. */
-export function runDemoAiTurn({ state, controller, aiPlayerId, humanPlayerId, dispatch, chooseAiAction, maxSteps = 160 }) {
+/**
+ * Drives the demo opponent through its turn while preserving meaningful human response windows.
+ *
+ * `selectAttackers` e `selectBlockers` sono opzionali: ricevono le azioni legali e
+ * restituiscono quelle da eseguire. Senza di essi l'IA attacca con tutto e blocca
+ * una volta per attaccante, come nelle versioni precedenti.
+ */
+export function runDemoAiTurn({ state, controller, aiPlayerId, humanPlayerId, dispatch, chooseAiAction, selectAttackers, selectBlockers, maxSteps = 160 }) {
   if (!state || !controller || typeof dispatch !== "function" || typeof chooseAiAction !== "function") {
     throw new TypeError("DemoAiRunner: dipendenze mancanti.");
   }
@@ -14,6 +20,20 @@ export function runDemoAiTurn({ state, controller, aiPlayerId, humanPlayerId, di
       const ability = controller.activatedAbilityRegistry?.getByKey(action.cardId, action.abilityKey);
       return Boolean(ability && !ability.isManaAbility);
     });
+  };
+
+  // Default blocking: at most one blocker per attacker and each blocker used once.
+  const defaultBlockSelection = actions => {
+    const used = new Set(Object.values(state.combat.blockers).flatMap(value => Array.isArray(value) ? value : value ? [value] : []));
+    const assignedAttackers = new Set(Object.keys(state.combat.blockers));
+    const picked = [];
+    for (const block of actions.filter(action => action.type === "declare_blocker")) {
+      if (assignedAttackers.has(block.attackerInstanceId) || used.has(block.blockerInstanceId)) continue;
+      picked.push(block);
+      used.add(block.blockerInstanceId);
+      assignedAttackers.add(block.attackerInstanceId);
+    }
+    return picked;
   };
 
   while (steps < maxSteps && state.status === "in_progress") {
@@ -52,17 +72,17 @@ export function runDemoAiTurn({ state, controller, aiPlayerId, humanPlayerId, di
     // AI is defending against the human: assign available blockers, then confirm.
     if (state.turn.phase === "declare_blockers" && state.getOpponent(state.turn.activePlayerId)?.id === aiPlayerId) {
       const actions = controller.getLegalActions(aiPlayerId);
-      const used = new Set(Object.values(state.combat.blockers).flatMap(value => Array.isArray(value) ? value : value ? [value] : []));
-      const assignedAttackers = new Set(Object.keys(state.combat.blockers));
-      // Keep the demo AI conservative: at most one blocker per attacker, while
-      // the human player can assign multiple blockers through the legal actions.
-      for (const block of actions.filter(action => action.type === "declare_blocker")) {
-        if (assignedAttackers.has(block.attackerInstanceId) || used.has(block.blockerInstanceId)) continue;
+      const blocks = typeof selectBlockers === "function" ? selectBlockers(actions) : defaultBlockSelection(actions);
+      for (const block of blocks) {
         if (!dispatch(aiPlayerId, block)) { reason = "ai_blocker_rejected"; return { steps, reason }; }
-        used.add(block.blockerInstanceId);
-        assignedAttackers.add(block.attackerInstanceId);
       }
-      const finish = controller.getLegalActions(aiPlayerId).find(action => action.type === "finish_blockers");
+      let finish = controller.getLegalActions(aiPlayerId).find(action => action.type === "finish_blockers");
+      // Some effects (e.g. Lure) forbid confirming until further blocks are made: add them so the turn can progress.
+      while (!finish) {
+        const forced = controller.getLegalActions(aiPlayerId).find(action => action.type === "declare_blocker");
+        if (!forced || !dispatch(aiPlayerId, forced)) break;
+        finish = controller.getLegalActions(aiPlayerId).find(action => action.type === "finish_blockers");
+      }
       if (!finish || !dispatch(aiPlayerId, finish)) { reason = "ai_blockers_blocked"; break; }
       continue;
     }
@@ -70,10 +90,17 @@ export function runDemoAiTurn({ state, controller, aiPlayerId, humanPlayerId, di
     // AI combat declaration.
     if (state.turn.phase === "declare_attackers" && state.turn.activePlayerId === aiPlayerId) {
       const actions = controller.getLegalActions(aiPlayerId);
-      for (const attack of actions.filter(action => action.type === "declare_attacker")) {
+      const attacks = typeof selectAttackers === "function" ? selectAttackers(actions) : actions.filter(action => action.type === "declare_attacker");
+      for (const attack of attacks) {
         if (!dispatch(aiPlayerId, attack)) { reason = "ai_attacker_rejected"; return { steps, reason }; }
       }
-      const finish = controller.getLegalActions(aiPlayerId).find(action => action.type === "finish_attackers");
+      let finish = controller.getLegalActions(aiPlayerId).find(action => action.type === "finish_attackers");
+      // Forced attackers (e.g. Siren's Call) keep the confirmation illegal until they attack: add them.
+      while (!finish) {
+        const forced = controller.getLegalActions(aiPlayerId).find(action => action.type === "declare_attacker");
+        if (!forced || !dispatch(aiPlayerId, forced)) break;
+        finish = controller.getLegalActions(aiPlayerId).find(action => action.type === "finish_attackers");
+      }
       if (!finish || !dispatch(aiPlayerId, finish)) { reason = "ai_attackers_blocked"; break; }
       continue;
     }
