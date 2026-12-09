@@ -67,4 +67,12 @@ export class CampaignProgression {
     this.#save();
     return { ...this.getProfile(), earnedCredits };
   }
+
+  /** Accredita crediti non legati a un duello (ad esempio la vendita di una carta). */
+  addCredits(amount) {
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new TypeError("amount deve essere un intero positivo.");
+    this.profile.credits += amount;
+    this.#save();
+    return this.getProfile();
+  }
 }

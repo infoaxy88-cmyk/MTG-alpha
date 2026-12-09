@@ -263,6 +263,7 @@ function renderDeckEditor() {
 }
 
 function renderShop() {
+  shop.syncWithCampaign(campaign); // rinnova le offerte una volta per duello completato
   const profile = campaign.getProfile();
   $("shop-credits").textContent = String(profile.credits);
   $("buy-booster").disabled = profile.credits < BOOSTER_PRICE;
@@ -305,6 +306,20 @@ function renderShop() {
       const count = document.createElement("b"); count.textContent = `×${entry.count}`;
       item.append(name, meta, count);
       makeCardPreviewInteractive(item, entry.card);
+      const sellPrice = shop.getSellPrice(entry.card);
+      if (sellPrice !== null) {
+        const keep = deckBuilder.getCount(entry.cardId);
+        const sell = document.createElement("button"); sell.type = "button"; sell.className = "shop-sell";
+        sell.textContent = `Vendi · ${sellPrice} cr`;
+        sell.disabled = entry.count - 1 < keep;
+        sell.title = sell.disabled ? "Tutte le copie sono nel mazzo: toglile dal mazzo per venderle." : `Vendi una copia di ${entry.card.name}`;
+        sell.addEventListener("click", () => {
+          const result = shop.sellCard(entry.cardId, campaign, { keep: deckBuilder.getCount(entry.cardId) });
+          addLog(result.ok ? `Negozio: venduta ${result.card.name} per ${result.price} crediti.` : "Negozio: questa carta non si può vendere ora.");
+          render();
+        });
+        item.append(sell);
+      }
       collectionTarget.append(item);
     }
   }
