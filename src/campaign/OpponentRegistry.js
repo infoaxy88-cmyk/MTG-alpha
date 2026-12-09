@@ -30,7 +30,7 @@ export const OPPONENTS = deepFreeze([
   {
     id: "island-mage", name: "Mago dell'Isola", shortName: "Mago", initial: "M", colorLabel: "Blu",
     aiStyle: "cautious", reward: 12, landName: "Island",
-    creatures: [["Merfolk of the Pearl Trident", 4], ["Phantom Monster", 4], ["Water Elemental", 4], ["Air Elemental", 4], ["Mahamoti Djinn", 4]]
+    creatures: [["Merfolk of the Pearl Trident", 4], ["Phantom Monster", 6], ["Water Elemental", 4], ["Air Elemental", 4], ["Mahamoti Djinn", 2]]
   },
   {
     id: "swamp-necromancer", name: "Negromante della Palude", shortName: "Negromante", initial: "N", colorLabel: "Nero",
@@ -40,7 +40,7 @@ export const OPPONENTS = deepFreeze([
   {
     id: "plains-knight", name: "Cavaliere della Pianura", shortName: "Cavaliere", initial: "V", colorLabel: "Bianco",
     aiStyle: "cautious", reward: 20, landName: "Plains",
-    creatures: [["Savannah Lions", 4], ["White Knight", 4], ["Pearled Unicorn", 4], ["Northern Paladin", 4], ["Serra Angel", 4]]
+    creatures: [["Savannah Lions", 6], ["White Knight", 5], ["Pearled Unicorn", 5], ["Northern Paladin", 2], ["Serra Angel", 2]]
   }
 ]);
 

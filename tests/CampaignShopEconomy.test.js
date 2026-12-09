@@ -286,6 +286,19 @@ describe("CampaignShop — booster types", () => {
     }
   });
 
+  it("never offers basic lands as single offers, even after refreshes and from old saves", () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const { shop } = setup({ rng: mulberry(seed) });
+      for (let i = 0; i < 5; i += 1) {
+        expect(shop.getOffers().some(offer => isBasicLand(offer.card))).toBe(false);
+        shop.refreshOffers();
+      }
+    }
+    const old = JSON.stringify({ version: 1, inventory: {}, nextOfferId: 2, offers: [{ id: "single-1", cardId: basicLand.id, price: 1 }] });
+    const shop = new CampaignShop({ cardDatabase: db, storage: createStorage({ [KEY]: old }), rng: mulberry(1) });
+    expect(shop.getOffers().some(offer => isBasicLand(offer.card))).toBe(false);
+  });
+
   it("never puts basic lands in a booster of cards, and keeps those cards distinct", () => {
     for (const id of ["common", "uncommon", "rare", "mix"]) {
       for (let seed = 1; seed <= 40; seed += 1) {
