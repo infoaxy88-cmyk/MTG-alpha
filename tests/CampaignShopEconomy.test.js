@@ -237,17 +237,22 @@ describe("CampaignShop — fewer duplicates", () => {
 });
 
 describe("CampaignShop — booster types", () => {
-  const priceOfSingles = type => Object.entries(type.slots).reduce((sum, [rarity, count]) => sum + SHOP_PRICES[rarity] * count, 0);
-  const rarityCounts = cards => cards.reduce((acc, card) => ({ ...acc, [card.rarity]: (acc[card.rarity] ?? 0) + 1 }), {});
+  const priceOfSingles = type => Object.entries(type.slots).reduce((sum, [group, count]) => sum + (SHOP_PRICES[group === "land" ? "common" : group]) * count, 0);
+  // Le terre base sono un gruppo a parte, anche se hanno rarità comune.
+  const groupCounts = cards => cards.reduce((acc, card) => {
+    const group = isBasicLand(card) ? "land" : card.rarity;
+    return { ...acc, [group]: (acc[group] ?? 0) + 1 };
+  }, {});
 
-  it("offers the four requested booster types with the requested contents", () => {
-    expect(Object.keys(BOOSTER_TYPES)).toEqual(["common", "uncommon", "rare", "mix"]);
+  it("offers the five booster types with the requested contents", () => {
+    expect(Object.keys(BOOSTER_TYPES)).toEqual(["common", "uncommon", "rare", "mix", "lands"]);
     expect(BOOSTER_TYPES.rare.slots).toEqual({ rare: 2 });
     expect(BOOSTER_TYPES.uncommon.slots).toEqual({ uncommon: 5 });
     expect(BOOSTER_TYPES.common.slots).toEqual({ common: 10 });
     expect(BOOSTER_TYPES.mix.slots).toEqual({ rare: 1, uncommon: 3, common: 6 });
-    expect(setup().shop.getBoosterTypes()).toHaveLength(4);
-    expect(new Set(Object.values(BOOSTER_TYPES).map(type => type.name)).size).toBe(4);
+    expect(BOOSTER_TYPES.lands.slots).toEqual({ land: 15 });
+    expect(setup().shop.getBoosterTypes()).toHaveLength(5);
+    expect(new Set(Object.values(BOOSTER_TYPES).map(type => type.name)).size).toBe(5);
   });
 
   it("prices every booster below the sum of its cards as singles, and keeps prices modest", () => {
@@ -268,28 +273,61 @@ describe("CampaignShop — booster types", () => {
     }
   });
 
-  it("opens each type with exactly its slots, distinct cards and nothing banned", () => {
+  it("opens each type with exactly its slots and nothing banned", () => {
     for (const type of Object.values(BOOSTER_TYPES)) {
       for (let seed = 1; seed <= 20; seed += 1) {
         const { shop, campaign } = setup({ rng: mulberry(seed) });
         campaign.addCredits(type.price);
         const { cards } = shop.buyBooster(campaign, type.id);
-        expect(rarityCounts(cards)).toEqual(type.slots);
-        expect(new Set(cards.map(card => card.id)).size).toBe(cards.length);
+        expect(groupCounts(cards)).toEqual(type.slots);
         expect(cards.some(isBannedCard)).toBe(false);
         expect(shop.getCollectionSize()).toBe(cards.length);
       }
     }
   });
 
-  it("can include basic lands in the commons booster", () => {
-    let withLand = 0;
-    for (let seed = 1; seed <= 200; seed += 1) {
-      const { shop, campaign } = setup({ rng: mulberry(seed) });
-      campaign.addCredits(BOOSTER_TYPES.common.price);
-      if (shop.buyBooster(campaign, "common").cards.some(isBasicLand)) withLand += 1;
+  it("never puts basic lands in a booster of cards, and keeps those cards distinct", () => {
+    for (const id of ["common", "uncommon", "rare", "mix"]) {
+      for (let seed = 1; seed <= 40; seed += 1) {
+        const { shop, campaign } = setup({ rng: mulberry(seed) });
+        campaign.addCredits(BOOSTER_TYPES[id].price);
+        const { cards } = shop.buyBooster(campaign, id);
+        expect(cards.some(isBasicLand)).toBe(false);
+        expect(new Set(cards.map(card => card.id)).size).toBe(cards.length);
+      }
     }
-    expect(withLand).toBeGreaterThan(0);
+  });
+
+  it("opens 15 random basic lands in the Terre booster, repeats allowed", () => {
+    const landIds = new Set(usable.filter(isBasicLand).map(card => card.id));
+    const names = new Set();
+    let repeats = 0;
+    for (let seed = 1; seed <= 100; seed += 1) {
+      const { shop, campaign } = setup({ rng: mulberry(seed) });
+      campaign.addCredits(BOOSTER_TYPES.lands.price);
+      const { cards } = shop.buyBooster(campaign, "lands");
+      expect(cards).toHaveLength(15);
+      for (const card of cards) { expect(landIds.has(card.id)).toBe(true); names.add(card.name); }
+      if (new Set(cards.map(card => card.id)).size < cards.length) repeats += 1;
+      expect(shop.getCollectionSize()).toBe(15);
+    }
+    expect(names).toEqual(new Set(["Plains", "Island", "Swamp", "Mountain", "Forest"]));
+    expect(repeats).toBeGreaterThan(0); // 15 terre da 10 carte diverse: le ripetizioni sono inevitabili
+  });
+
+  it("draws every basic land with the same chance, ignoring what you already own", () => {
+    const forest = usable.find(card => card.name === "Forest");
+    const counts = {};
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const { shop, campaign } = setup({ rng: mulberry(seed), inventory: { [forest.id]: 20 } });
+      campaign.addCredits(BOOSTER_TYPES.lands.price);
+      for (const card of shop.buyBooster(campaign, "lands").cards) counts[card.name] = (counts[card.name] ?? 0) + 1;
+    }
+    // 3000 terre su 5 nomi: ciascuno circa 600. Con i pesi delle altre estrazioni le Forest sparirebbero.
+    for (const name of ["Plains", "Island", "Swamp", "Mountain", "Forest"]) {
+      expect(counts[name]).toBeGreaterThan(450);
+      expect(counts[name]).toBeLessThan(750);
+    }
   });
 
   it("defaults to the Misto booster", () => {
