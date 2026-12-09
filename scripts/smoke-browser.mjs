@@ -1,0 +1,74 @@
+// Smoke test nel browser: node scripts/smoke-browser.mjs [baseUrl]
+// Senza argomento serve la cartella del progetto con un piccolo server statico.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+
+const root = path.resolve(new URL("..", import.meta.url).pathname);
+const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml" };
+let server, base = process.argv[2];
+if (!base) {
+  server = http.createServer((req, res) => {
+    const file = path.join(root, decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html"));
+    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
+    // Vite trasforma "import x from './a.json'" in un modulo JS: lo stesso fa questo server per le richieste di tipo script.
+    if (file.endsWith(".json") && req.headers["sec-fetch-dest"] === "script") {
+      res.writeHead(200, { "content-type": "text/javascript" });
+      return res.end(`export default ${fs.readFileSync(file, "utf8")};`);
+    }
+    res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
+    fs.createReadStream(file).pipe(res);
+  }).listen(0);
+  base = `http://localhost:${server.address().port}/`;
+}
+
+const errors = [], failures = [];
+const check = (ok, label) => { console.log(`${ok ? "OK  " : "FAIL"} ${label}`); if (!ok) failures.push(label); };
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+page.on("pageerror", e => errors.push(e.message));
+page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+await page.goto(base);
+await page.waitForSelector("#opponent-select option", { state: "attached", timeout: 15000 });
+
+const options = await page.$$eval("#opponent-select option", o => o.map(x => x.textContent));
+check(options.length >= 2, `selettore avversari popolato (${options.length})`);
+check((await page.textContent("#legal-actions")).trim().length > 0, "azioni legali mostrate");
+
+// Gli avversari non sbloccati sono disabilitati: nel profilo vergine ne è disponibile uno solo.
+const locked = await page.$$eval("#opponent-select option", o => o.filter(x => x.disabled).length);
+check(locked === options.length - 1, `solo il primo avversario è sbloccato (bloccati: ${locked})`);
+const name = (await page.textContent("#opponent-name")).trim();
+check(name.length > 0 && (await page.textContent("#duel-subhead")).includes(name), `avversario attivo: ${name}`);
+const boosters = await page.$$("#booster-list button");
+check(boosters.length === 5, `5 booster nel negozio (${boosters.length})`);
+const credits = async () => Number((await page.textContent("#shop-credits")).trim());
+await page.evaluate(() => { const k = "magic-alpha-campaign-v1"; const c = JSON.parse(localStorage.getItem(k) || "{}"); c.credits = 100; localStorage.setItem(k, JSON.stringify(c)); });
+await page.reload();
+await page.waitForSelector("#booster-list button");
+const before = await credits();
+// Compra il booster più caro (contiene rare/non comuni, quindi carte vendibili).
+const prices = await page.$$eval("#booster-list button", b => b.map(x => parseInt(x.textContent, 10)));
+await (await page.$$("#booster-list button"))[prices.indexOf(Math.max(...prices))].click();
+await page.waitForTimeout(300);
+const after = await credits();
+check(after < before, `acquisto booster scala i crediti (${before} → ${after})`);
+check(!/Nessun booster aperto/.test(await page.textContent("#booster-result")), "risultato booster mostrato");
+
+const sellButtons = await page.$$("#collection-list .shop-sell:not([disabled])");
+if (sellButtons.length) {
+  const c0 = await credits();
+  await sellButtons[0].click();
+  await page.waitForTimeout(300);
+  check((await credits()) > c0, `vendita carta accredita crediti (${c0} → ${await credits()})`);
+} else check(false, "nessuna carta vendibile dopo il booster più caro");
+
+await page.click("#restart-game");
+await page.waitForTimeout(300);
+check(errors.length === 0, `nessun errore in console${errors.length ? ": " + errors[0] : ""}`);
+
+await browser.close(); server?.close();
+process.exit(failures.length ? 1 : 0);

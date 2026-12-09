@@ -136,9 +136,13 @@ describe("Lancio controllato delle stregonerie", () => {
     // Il resolver gira alla risoluzione e lancia un errore dopo aver modificato la vita di p1.
     const result = controller.dispatch("p1", { type: "pass_priority" });
     expect(result.ok).toBe(false);
-    // Gli effetti parziali del resolver non restano applicati; la magia resta sulla pila (la pila non viene ripristinata).
+    // Gli effetti parziali del resolver non restano applicati; la magia difettosa lascia la pila.
     expect(state.getPlayer("p1").life).toBe(20);
     expect(spell.zone).toBe("hand");
-    expect(state.priority.stack).toHaveLength(1);
+    // L'oggetto difettoso viene rimosso dalla pila: la partita non resta bloccata.
+    expect(state.priority.stack).toHaveLength(0);
+    expect(state.priority.consecutivePasses).toBe(0);
+    expect(state.log.some(event => event.type === "stack_item_failed")).toBe(true);
+    expect(controller.dispatch("p1", { type: "pass_priority" }).ok).toBe(true);
   });
 });
