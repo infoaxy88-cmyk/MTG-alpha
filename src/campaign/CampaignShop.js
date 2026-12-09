@@ -74,7 +74,7 @@ export class CampaignShop {
       this.starterInventoryInitialized = data.starterInventoryInitialized === true;
       this.refreshedAtMatch = Number.isSafeInteger(data.refreshedAtMatch) && data.refreshedAtMatch >= 0 ? data.refreshedAtMatch : null;
       this.offers = Array.isArray(data.offers)
-        ? data.offers.filter(o => this.db.getById(o?.cardId) && !isBannedCard(o.cardId) && Number.isSafeInteger(o.price) && o.price > 0 && typeof o.id === "string").slice(0, OFFER_COUNT)
+        ? data.offers.filter(o => this.db.getById(o?.cardId) && !isBannedCard(o.cardId) && !isBasicLand(this.db.getById(o.cardId)) && Number.isSafeInteger(o.price) && o.price > 0 && typeof o.id === "string").slice(0, OFFER_COUNT)
         : [];
     } catch {
       this.inventory = {};
@@ -111,7 +111,8 @@ export class CampaignShop {
 
   #makeOffer(excluded = new Set()) {
     const alreadyOffered = new Set(this.offers.map(offer => offer.cardId));
-    const eligible = this.cards.filter(card => SHOP_PRICES[card.rarity] && !alreadyOffered.has(card.id));
+    // Le terre base si comprano solo nel booster Terre, mai come offerta singola.
+    const eligible = this.cards.filter(card => SHOP_PRICES[card.rarity] && !isBasicLand(card) && !alreadyOffered.has(card.id));
     // Se possibile non ripropone le carte appena rimosse; se non ce ne sono altre, le riammette.
     const fresh = eligible.filter(card => !excluded.has(card.id));
     const card = this.#randomCard(fresh.length ? fresh : [...eligible]);

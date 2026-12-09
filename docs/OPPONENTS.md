@@ -43,3 +43,18 @@ In entrambi gli stili: se il danno non bloccato sarebbe letale, l'IA para anche 
 - In fase principale l'IA gioca solo terre, mana e permanenti: non lancia istantanei né stregonerie, quindi i mazzi avversari sono fatti di creature.
 - Rigiocare un avversario già sconfitto rende la ricompensa piena: la scala è ripetibile a piacere.
 - La difficoltà dipende dalle creature disponibili in Alpha e non è stata calibrata su giocatori reali.
+
+## Bilanciamento
+
+`node scripts/simulate-opponents.mjs [partite]` fa giocare ogni avversario contro un mazzo base verde (IA aggressiva e prudente, 100 partite per coppia) e segnala errori o partite bloccate.
+
+Percentuale di vittoria dell'avversario (media delle due IA del giocatore), dopo il bilanciamento:
+
+| Avversario | Vittorie avversario |
+| --- | --- |
+| Custode della Montagna | ~40% |
+| Mago dell'Isola | ~39% |
+| Negromante della Palude | ~44% |
+| Cavaliere della Pianura | ~58% |
+
+Prima il Cavaliere vinceva circa il 70% delle partite e il Mago meno del 35%. Sono stati ridotti i Serra Angel del Cavaliere (4 → 2) in favore di creature economiche, e abbassata la curva del Mago (meno Mahamoti Djinn, più Phantom Monster). Il Mago resta alla pari del Custode: la differenza tra i due non è significativa con questo campione.
