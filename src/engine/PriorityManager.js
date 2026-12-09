@@ -42,7 +42,16 @@ export class PriorityManager {
         const events=this.registry.resolve(item,{state:this.state,item}) ?? [];
         p.consecutivePasses=0; p.playerId=item.controllerId;
         return {status:"stack_item_resolved",item,nextPlayerId:p.playerId,resolved:events};
-      } catch(error) { this.state.restore(before); throw error; }
+      } catch(error) {
+        // Annulla gli effetti parziali del resolver, poi rimuove l'oggetto difettoso dalla pila:
+        // lasciarlo lì farebbe fallire ogni passaggio successivo e bloccherebbe la partita.
+        this.state.restore(before);
+        const restored=this.state.priority;
+        restored.stack=restored.stack.filter(entry=>entry.id!==item.id);
+        Object.assign(restored,{consecutivePasses:0,playerId:item.controllerId});
+        this.state.addLog({type:"stack_item_failed",stackItemId:item.id,kind:item.kind,playerId:item.controllerId,reason:error?.message??String(error)});
+        throw error;
+      }
     }
     const window=p.window; Object.assign(p,{open:false,window:null,playerId:null,consecutivePasses:0});
     return {status:"priority_window_closed",window,nextPlayerId:null,resolved:[]};
