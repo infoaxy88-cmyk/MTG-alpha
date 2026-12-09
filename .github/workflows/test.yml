@@ -1,0 +1,36 @@
+name: Test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Vitest (report only)
+        run: npx vitest run --reporter=json --outputFile=vitest.json || true
+      - name: Failed tests
+        run: |
+          node -e '
+          const r = require("./vitest.json");
+          const failed = [];
+          for (const s of r.testResults) {
+            const file = s.name.split("/tests/").pop();
+            const bad = s.assertionResults.filter(t => t.status === "failed");
+            for (const t of bad) failed.push(file + " :: " + t.fullName);
+            if (s.status === "failed" && !s.assertionResults.length) failed.push(file + " :: (file failed to load) " + String(s.message).split("\n")[0].slice(0, 120));
+          }
+          console.log("RESULT total=" + r.numTotalTests + " passed=" + r.numPassedTests + " failed=" + r.numFailedTests + " suitesFailed=" + r.numFailedTestSuites);
+          for (const f of failed.sort()) console.log("FAILED " + f);
+          '
+      - name: Build
+        run: npm run build
