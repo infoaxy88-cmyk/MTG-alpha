@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.57.0
+
+- Scala estesa a dieci avversari, con ricompense sempre crescenti (da 10 a 90 crediti): nuovi Arcimago delle Maree, Condottiero Orco, Guardiano Antico, Sommo Paladino e Signore dell'Abisso.
+- Dal sesto avversario in poi, vantaggi dichiarati (punti vita iniziali e carte nella mano iniziale), mostrati nel menu e nel riquadro dell'avversario.
+- Sempre selezione da menu a tendina; battere un avversario sblocca il successivo.
+- Documentata la scala con le percentuali di vittoria simulate (`docs/OPPONENTS.md`); lo script di simulazione ora accetta `ONLY=id1,id2`.
+- Lo smoke test nel browser verifica sblocco, selezione, premio e vantaggi.
+
 ## 0.56.0
 
 ### Campagna e negozio

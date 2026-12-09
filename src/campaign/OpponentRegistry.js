@@ -46,8 +46,53 @@ export const OPPONENTS = deepFreeze([
     id: "shadow-master", name: "Maestro dell'Ombra", shortName: "Maestro", initial: "O", colorLabel: "Nero",
     aiStyle: "aggressive", reward: 25, landName: "Swamp",
     creatures: [["Black Knight", 4], ["Hypnotic Specter", 6], ["Bog Wraith", 4], ["Sengir Vampire", 6]]
+  },
+  {
+    id: "tide-archmage", name: "Arcimago delle Maree", shortName: "Arcimago", initial: "A", colorLabel: "Blu",
+    aiStyle: "cautious", reward: 35, landName: "Island", startingLife: 24, openingHand: 8,
+    creatures: [["Merfolk of the Pearl Trident", 4], ["Phantom Monster", 6], ["Water Elemental", 4], ["Air Elemental", 4], ["Mahamoti Djinn", 2]]
+  },
+  {
+    id: "orc-warlord", name: "Condottiero Orco", shortName: "Condottiero", initial: "R", colorLabel: "Rosso",
+    aiStyle: "aggressive", reward: 45, landName: "Mountain", startingLife: 28, openingHand: 8,
+    creatures: [["Ironclaw Orcs", 4], ["Hurloon Minotaur", 4], ["Granite Gargoyle", 4], ["Roc of Kher Ridges", 4], ["Shivan Dragon", 4]]
+  },
+  {
+    id: "ancient-guardian", name: "Guardiano Antico", shortName: "Guardiano", initial: "G", colorLabel: "Verde",
+    aiStyle: "aggressive", reward: 55, landName: "Forest", startingLife: 46, openingHand: 10,
+    creatures: [["Grizzly Bears", 6], ["War Mammoth", 5], ["Giant Spider", 4], ["Thicket Basilisk", 3], ["Craw Wurm", 2]]
+  },
+  {
+    id: "high-paladin", name: "Sommo Paladino", shortName: "Paladino", initial: "P", colorLabel: "Bianco",
+    aiStyle: "cautious", reward: 70, landName: "Plains", startingLife: 30, openingHand: 8,
+    creatures: [["Savannah Lions", 6], ["White Knight", 5], ["Pearled Unicorn", 5], ["Northern Paladin", 2], ["Serra Angel", 2]]
+  },
+  {
+    id: "abyss-lord", name: "Signore dell'Abisso", shortName: "Abisso", initial: "Z", colorLabel: "Nero",
+    aiStyle: "aggressive", reward: 90, landName: "Swamp", startingLife: 30, openingHand: 9,
+    creatures: [["Black Knight", 4], ["Hypnotic Specter", 6], ["Bog Wraith", 4], ["Sengir Vampire", 6]]
   }
 ]);
+
+export const DEFAULT_LIFE = 20;
+export const DEFAULT_OPENING_HAND = 7;
+
+/** Vantaggi dell'avversario rispetto al giocatore: punti vita e carte nella mano iniziale. */
+export function getOpponentAdvantage(opponent) {
+  return {
+    life: opponent?.startingLife ?? DEFAULT_LIFE,
+    openingHand: opponent?.openingHand ?? DEFAULT_OPENING_HAND
+  };
+}
+
+/** Testo breve per l'interfaccia, ad es. "25 PV · 8 carte iniziali"; stringa vuota senza vantaggi. */
+export function describeOpponentAdvantage(opponent) {
+  const { life, openingHand } = getOpponentAdvantage(opponent);
+  const parts = [];
+  if (life !== DEFAULT_LIFE) parts.push(`${life} PV`);
+  if (openingHand !== DEFAULT_OPENING_HAND) parts.push(`${openingHand} carte iniziali`);
+  return parts.join(" · ");
+}
 
 export function listOpponents() { return OPPONENTS; }
 

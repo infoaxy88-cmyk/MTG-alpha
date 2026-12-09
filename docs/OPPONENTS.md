@@ -46,22 +46,27 @@ In entrambi gli stili: se il danno non bloccato sarebbe letale, l'IA para anche 
 
 ## Bilanciamento
 
-`node scripts/simulate-opponents.mjs [partite]` fa giocare ogni avversario contro un mazzo base verde (IA aggressiva e prudente, 100 partite per coppia) e segnala errori o partite bloccate.
+`node scripts/simulate-opponents.mjs [partite]` fa giocare ogni avversario contro un mazzo base verde (IA aggressiva e prudente, 100 partite per coppia) e segnala errori o partite bloccate. `ONLY=id1,id2` limita la simulazione ad alcuni avversari.
 
-Percentuale di vittoria dell'avversario (media delle due IA del giocatore), dopo il bilanciamento:
+Dal sesto avversario in poi la difficoltà cresce anche con dei **vantaggi dichiarati**: `startingLife` (punti vita iniziali, default 20) e `openingHand` (carte nella mano iniziale, default 7). L'interfaccia li mostra nel menu a tendina e nel riquadro dell'avversario.
 
-| Avversario | Vittorie avversario |
-| --- | --- |
-| Custode della Montagna | ~40% |
-| Mago dell'Isola | ~39% |
-| Negromante della Palude | ~44% |
-| Cavaliere della Pianura | ~58% |
-| Maestro dell'Ombra | ~62% |
+Scala completa (vittorie dell'avversario nelle simulazioni, 150 partite per IA del giocatore):
 
-Prima il Cavaliere vinceva circa il 70% delle partite e il Mago meno del 35%. Sono stati ridotti i Serra Angel del Cavaliere (4 → 2) in favore di creature economiche, e abbassata la curva del Mago (meno Mahamoti Djinn, più Phantom Monster). Il Mago resta alla pari del Custode: la differenza tra i due non è significativa con questo campione.
+| # | Avversario | Ricompensa | Vantaggi | Vittorie avversario |
+| --- | --- | --- | --- | --- |
+| 1 | Custode della Montagna | 10 | — | ~41% |
+| 2 | Mago dell'Isola | 12 | — | ~44% |
+| 3 | Negromante della Palude | 15 | — | ~46% |
+| 4 | Cavaliere della Pianura | 20 | — | ~62% |
+| 5 | Maestro dell'Ombra | 25 | — | ~63% |
+| 6 | Arcimago delle Maree | 35 | 24 PV · 8 carte | ~69% |
+| 7 | Condottiero Orco | 45 | 28 PV · 8 carte | ~71% |
+| 8 | Guardiano Antico | 55 | 46 PV · 10 carte | ~74% |
+| 9 | Sommo Paladino | 70 | 30 PV · 8 carte | ~78% |
+| 10 | Signore dell'Abisso | 90 | 30 PV · 9 carte | ~81% |
 
-### Nota sul quinto avversario
-Il Maestro dell'Ombra (nero, aggressivo, ricompensa 25) chiude la scala. Un sesto avversario rosso («Signore dei Draghi») e uno verde («Druido della Foresta») sono stati provati e scartati: nelle simulazioni vincevano solo il 10-45% delle partite, quindi non avrebbero rappresentato una sfida crescente. Il mazzo base del giocatore è verde e molto efficiente contro mazzi con molti doppi costi del colore (rosso, verde); i mazzi bianco e nero si comportano meglio.
+Il mazzo base del giocatore è verde e molto efficiente contro mazzi con molti doppi costi del colore (rosso, verde): per questo i mazzi rosso e verde da soli restano deboli e hanno bisogno dei vantaggi. I primi tre avversari sono quasi alla pari (41-46%): la differenza tra loro non è significativa con questo campione.
+
 
 ## Priorità e pila
 Il motore mantiene aperta la finestra di priorità dopo ogni risoluzione, come nelle regole di Magic. Per non costringere a cliccare «Passa priorità» più volte, l'interfaccia passa al posto del giocatore quando l'unica azione legale è passare (nessuna istantanea o abilità utilizzabile). Se hai una risposta possibile, la finestra resta in attesa di te. L'indicatore della pila elenca gli oggetti dalla cima.

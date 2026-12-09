@@ -9,7 +9,7 @@ import { runDemoAiTurn } from "./engine/DemoAiRunner.js";
 import { createDemoAiStrategy } from "./engine/DemoAiStrategy.js";
 import { CampaignProgression } from "./campaign/CampaignProgression.js";
 import { OpponentLadder } from "./campaign/OpponentLadder.js";
-import { buildOpponentDeck } from "./campaign/OpponentRegistry.js";
+import { buildOpponentDeck, getOpponentAdvantage, describeOpponentAdvantage } from "./campaign/OpponentRegistry.js";
 import { CampaignShop } from "./campaign/CampaignShop.js";
 import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
 import { getAutoPassAction, describeStack, describePriority } from "./ui/PriorityHelpers.js";
@@ -55,7 +55,7 @@ function updateOpponentLabels() {
   $("opponent-avatar").textContent = o.initial;
   $("life-opponent-name").textContent = o.name;
   $("life-opponent-avatar").textContent = o.initial;
-  $("ai-summary").textContent = `Avversario automatico · ${o.colorLabel} · ${aiStyleLabels[o.aiStyle] ?? o.aiStyle}`;
+  $("ai-summary").textContent = `Avversario automatico · ${o.colorLabel} · ${aiStyleLabels[o.aiStyle] ?? o.aiStyle}${describeOpponentAdvantage(o)?` · ${describeOpponentAdvantage(o)}`:""}`;
 }
 function setupGame() {
   matchRecorded = false;
@@ -76,10 +76,12 @@ function setupGame() {
   const elfId = state.getPlayer(HUMAN).zones.library.find(id => state.cards[id]?.cardId === cardId("Llanowar Elves"));
   if (elfId) zones.move(elfId,"hand");
   while (state.getPlayer(HUMAN).zones.hand.length < 7) zones.move(state.getPlayer(HUMAN).zones.library[0],"hand");
-  for (let i=0;i<7;i++) zones.move(state.getPlayer(AI).zones.library[0],"hand");
+  const advantage=getOpponentAdvantage(duelOpponent);
+  state.getPlayer(AI).life=advantage.life;
+  for (let i=0;i<advantage.openingHand;i++) zones.move(state.getPlayer(AI).zones.library[0],"hand");
   actionBusy=false;
   logLines=[];
-  addLog(`Partita iniziata contro ${duelOpponent.name}. Entrambi i giocatori hanno pescato sette carte.`);
+  addLog(`Partita iniziata contro ${duelOpponent.name}. Tu hai pescato sette carte${advantage.openingHand!==7?`, l'avversario ${advantage.openingHand}`:""}.${advantage.life!==20?` L'avversario parte con ${advantage.life} punti vita.`:""}`);
   render();
 }
 let logLines=[];
@@ -397,7 +399,7 @@ function renderOpponentSelect(){
   for(const entry of ladder.getEntries()){
     const option=document.createElement("option");
     option.value=entry.opponent.id;
-    option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${entry.defeated?" · sconfitto":""}${entry.unlocked?"":" · bloccato"}`;
+    option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${describeOpponentAdvantage(entry.opponent)?` · ${describeOpponentAdvantage(entry.opponent)}`:""}${entry.defeated?" · sconfitto":""}${entry.unlocked?"":" · bloccato"}`;
     option.disabled=!entry.unlocked;option.selected=entry.selected;
     select.append(option);
   }

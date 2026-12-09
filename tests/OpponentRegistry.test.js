@@ -5,7 +5,8 @@ import { isBannedCard } from "../src/cards/BannedCards.js";
 import { DECK_SIZE, isBasicLand } from "../src/campaign/DeckBuilder.js";
 import {
   AI_STYLE_IDS, OPPONENTS, OPPONENT_DECK_SIZE, OPPONENT_LANDS,
-  buildOpponentDeck, getOpponentById, listOpponents
+  DEFAULT_LIFE, DEFAULT_OPENING_HAND, buildOpponentDeck, describeOpponentAdvantage,
+  getOpponentAdvantage, getOpponentById, listOpponents
 } from "../src/campaign/OpponentRegistry.js";
 
 const db = new CardDatabase(cardData);
@@ -27,10 +28,27 @@ describe("OpponentRegistry", () => {
     }
   });
 
-  it("never lowers the reward along the ladder", () => {
+  it("raises the reward at every step of the ladder", () => {
+    expect(OPPONENTS.length).toBeGreaterThanOrEqual(10);
     for (let i = 1; i < OPPONENTS.length; i += 1) {
-      expect(OPPONENTS[i].reward).toBeGreaterThanOrEqual(OPPONENTS[i - 1].reward);
+      expect(OPPONENTS[i].reward).toBeGreaterThan(OPPONENTS[i - 1].reward);
     }
+  });
+
+  it("gives stronger opponents more life or cards, never less than the player", () => {
+    for (const opponent of OPPONENTS) {
+      const { life, openingHand } = getOpponentAdvantage(opponent);
+      expect(life).toBeGreaterThanOrEqual(DEFAULT_LIFE);
+      expect(openingHand).toBeGreaterThanOrEqual(DEFAULT_OPENING_HAND);
+      expect(openingHand).toBeLessThanOrEqual(10);
+    }
+    expect(getOpponentAdvantage({})).toEqual({ life: 20, openingHand: 7 });
+    expect(describeOpponentAdvantage({})).toBe("");
+    expect(describeOpponentAdvantage({ startingLife: 25, openingHand: 8 })).toBe("25 PV · 8 carte iniziali");
+    expect(describeOpponentAdvantage({ startingLife: 25 })).toBe("25 PV");
+    // L'ultimo avversario è dichiaratamente il più avvantaggiato.
+    const last = getOpponentAdvantage(OPPONENTS.at(-1));
+    expect(last.life).toBeGreaterThanOrEqual(getOpponentAdvantage(OPPONENTS[0]).life);
   });
 
   it("builds a legal 40-card deck for every opponent", () => {
