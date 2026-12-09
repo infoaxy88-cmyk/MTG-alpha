@@ -6,7 +6,10 @@ import { TurnManager } from "./engine/TurnManager.js";
 import { ManaManager } from "./engine/ManaManager.js";
 import { GameController } from "./engine/GameController.js";
 import { runDemoAiTurn } from "./engine/DemoAiRunner.js";
+import { createDemoAiStrategy } from "./engine/DemoAiStrategy.js";
 import { CampaignProgression } from "./campaign/CampaignProgression.js";
+import { OpponentLadder } from "./campaign/OpponentLadder.js";
+import { buildOpponentDeck } from "./campaign/OpponentRegistry.js";
 import { CampaignShop, BOOSTER_PRICE } from "./campaign/CampaignShop.js";
 import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
 
@@ -14,9 +17,11 @@ const db = new CardDatabase(cardData);
 const campaign = new CampaignProgression();
 const shop = new CampaignShop({ cardDatabase: db });
 let matchRecorded = false;
+const ladder = new OpponentLadder();
 const HUMAN = "human";
-const AI = "mountain-keeper";
-let state, zones, turns, mana, controller, deckBuilder;
+const AI = "opponent"; // id del giocatore automatico; nome, mazzo e stile vengono dal profilo scelto
+const aiStyleLabels = { aggressive: "stile aggressivo", cautious: "stile prudente" };
+let state, zones, turns, mana, controller, deckBuilder, duelOpponent, aiStrategy;
 let actionBusy = false;
 const $ = (id) => document.getElementById(id);
 const phaseNames = { untap:"STAP", upkeep:"Mantenimento", draw:"Pesca", main:"Fase principale", declare_attackers:"Dichiarazione attaccanti", declare_blockers:"Dichiarazione bloccanti", combat_damage:"Danni da combattimento", discard:"Scarto", end:"Fine turno" };
@@ -42,16 +47,28 @@ const starterDeck = buildDeck("Forest",[["Llanowar Elves",4],["Grizzly Bears",4]
 shop.ensureStarterInventory(starterDeck);
 deckBuilder = new DeckBuilder({ cardDatabase: db, shop, initialDeck: starterDeck });
 
+function updateOpponentLabels() {
+  const o = duelOpponent;
+  $("duel-subhead").textContent = `Duello contro ${o.name}`;
+  $("opponent-name").textContent = o.name;
+  $("opponent-avatar").textContent = o.initial;
+  $("life-opponent-name").textContent = o.name;
+  $("life-opponent-avatar").textContent = o.initial;
+  $("ai-summary").textContent = `Avversario automatico · ${o.colorLabel} · ${aiStyleLabels[o.aiStyle] ?? o.aiStyle}`;
+}
 function setupGame() {
   matchRecorded = false;
-  state = new GameState({ players:[{id:HUMAN,name:"Tu"},{id:AI,name:"Custode della Montagna"}], activePlayerId:HUMAN });
+  duelOpponent = ladder.getSelected();
+  state = new GameState({ players:[{id:HUMAN,name:"Tu"},{id:AI,name:duelOpponent.name}], activePlayerId:HUMAN });
   zones = new ZoneManager(state,db);
   mana = new ManaManager(state);
   turns = new TurnManager(state,{zoneManager:zones,manaManager:mana,cardDatabase:db,clearManaOnPhaseChange:true});
   controller = new GameController({gameState:state,zoneManager:zones,turnManager:turns,cardDatabase:db,manaManager:mana});
+  aiStrategy = createDemoAiStrategy({ state, cardDatabase:db, aiPlayerId:AI, style:duelOpponent.aiStyle });
+  updateOpponentLabels();
   const humanDeck = deckBuilder.getDeck();
   if (!deckBuilder.getValidation().valid) throw new Error("Il mazzo deve contenere esattamente 40 carte valide prima di iniziare il duello.");
-  const aiDeck = buildDeck("Mountain",[["Mons's Goblin Raiders",8],["Hill Giant",4],["Fire Elemental",4],["Shivan Dragon",4]]);
+  const aiDeck = buildOpponentDeck(duelOpponent, db);
   for (const id of shuffle(humanDeck)) zones.createInstance(id,HUMAN,"library");
   for (const id of shuffle(aiDeck)) zones.createInstance(id,AI,"library");
   // If the edited deck contains Llanowar Elves, keep one in the opening hand for the mana demo.
@@ -61,7 +78,7 @@ function setupGame() {
   for (let i=0;i<7;i++) zones.move(state.getPlayer(AI).zones.library[0],"hand");
   actionBusy=false;
   logLines=[];
-  addLog("Partita iniziata. Entrambi i giocatori hanno pescato sette carte.");
+  addLog(`Partita iniziata contro ${duelOpponent.name}. Entrambi i giocatori hanno pescato sette carte.`);
   render();
 }
 let logLines=[];
@@ -199,7 +216,7 @@ function renderMana() {
 function actionClass(action){if(["advance_phase","finish_attackers","finish_blockers","pass_priority"].includes(action.type))return "phase";if(["declare_attacker","declare_blocker","finish_attackers","finish_blockers"].includes(action.type))return "combat";return "secondary";}
 function renderActions(){
   const target=$("legal-actions");target.replaceChildren();
-  if(state.status!=="in_progress"){$("action-count").textContent="Partita conclusa";const p=document.createElement("p");p.className="empty";p.textContent=state.winnerId===HUMAN?"Hai vinto!":"Il Custode della Montagna ha vinto.";target.append(p);return;}
+  if(state.status!=="in_progress"){$("action-count").textContent="Partita conclusa";const p=document.createElement("p");p.className="empty";p.textContent=state.winnerId===HUMAN?"Hai vinto!":`${duelOpponent.name} ha vinto.`;target.append(p);return;}
   const actions=controller.getLegalActions(HUMAN);$("action-count").textContent=`${actions.length} azioni`;
   if(!actions.length){const p=document.createElement("p");p.className="empty";p.textContent="Nessuna azione disponibile in questo momento.";target.append(p);return;}
   for(const action of actions){const button=document.createElement("button");button.className=`action-button ${actionClass(action)}`;button.textContent=action.label??action.type;button.disabled=actionBusy;button.addEventListener("click",()=>performHumanAction(action));target.append(button);}
@@ -316,8 +333,13 @@ function render(){
   const human=state.getPlayer(HUMAN),ai=state.getPlayer(AI);
   if(state.status!=="in_progress"&&!matchRecorded){
     matchRecorded=true;
-    const result=campaign.recordMatch({playerWon:state.winnerId===HUMAN});
+    const playerWon=state.winnerId===HUMAN;
+    const result=campaign.recordMatch({playerWon,reward:duelOpponent.reward});
     addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
+    if(playerWon){
+      const progress=ladder.recordVictory(duelOpponent.id);
+      if(progress.newlyUnlocked)addLog(`Scala: sbloccato ${progress.newlyUnlocked.name}.`);
+    }
   }
   const profile=campaign.getProfile();
   $("campaign-credits").textContent=String(profile.credits);
@@ -325,46 +347,42 @@ function render(){
   $("campaign-losses").textContent=String(profile.defeats);
   $("campaign-matches").textContent=String(profile.completedMatches);
   $("turn-number").textContent=String(state.turn.number);$("phase-name").textContent=phaseNames[state.turn.phase]??state.turn.phase;
-  $("active-player").textContent=state.turn.activePlayerId===HUMAN?"Tu":"Custode";
-  $("priority-player").textContent=state.priority.open?(state.priority.playerId===HUMAN?"Tu":"Custode"):"—";
+  $("active-player").textContent=state.turn.activePlayerId===HUMAN?"Tu":duelOpponent.shortName;
+  $("priority-player").textContent=state.priority.open?(state.priority.playerId===HUMAN?"Tu":duelOpponent.shortName):"—";
   $("human-life").textContent=human.life;$("ai-life").textContent=ai.life;
   $("ai-hand-count").textContent=ai.zones.hand.length;$("ai-library-count").textContent=ai.zones.library.length;
   renderZone("human-battlefield",HUMAN,"battlefield");renderZone("ai-battlefield",AI,"battlefield");renderHand();renderMana();renderActions();
   const stack=state.priority.stack;$("stack-indicator").textContent=stack.length?`Pila: ${stack.length} oggetto/i`:"Pila vuota";
   $("game-status").textContent=state.status==="in_progress"?"Partita in corso":(state.winnerId===HUMAN?"Vittoria":"Sconfitta");
-  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?"Hai sconfitto il Custode della Montagna. Ricompensa: 10 crediti.":"Il Custode della Montagna ha vinto. I tuoi crediti sono conservati."):(state.priority.open?`Priorità: ${state.priority.playerId===HUMAN?"tu" : "avversario"}`:`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":"Custode"}.`);
+  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${duelOpponent.reward} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?`Priorità: ${state.priority.playerId===HUMAN?"tu" : "avversario"}`:`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":duelOpponent.shortName}.`);
   const log=$("game-log");log.replaceChildren();for(const line of logLines){const li=document.createElement("li");li.textContent=line;log.append(li);}
+  renderOpponentSelect();
   renderShop();
 }
-function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata",extra_card_drawn:"Pescata aggiuntiva",howling_mine_extra_draw:"Howling Mine: pescata aggiuntiva",black_vise_damage:"Black Vise: danno all’avversario",permanent_untap_skipped_by_meekstone:"Meekstone: creatura non STAPpata"};return names[event.type]??event.type;}
-function dispatch(playerId,action){const result=controller.dispatch(playerId,action);if(!result.ok){addLog(`Azione rifiutata: ${result.error?.message??"errore"}`);return false;}for(const event of result.events??[])addLog(`${playerId===HUMAN?"Tu":"Custode"}: ${eventDescription(event)}`);return true;}
-function performHumanAction(action){if(actionBusy||state.status!=="in_progress")return;actionBusy=true;const ok=dispatch(HUMAN,action);actionBusy=false;if(ok){render();runAi();}else render();}
-function chooseAiAction(actions){
-  const find=type=>actions.find(a=>a.type===type);
-  if(state.priority.open&&state.priority.playerId===AI)return find("pass_priority");
-  if(state.turn.phase==="declare_attackers")return null;
-  if(state.turn.phase==="declare_blockers"&&state.getOpponent(state.turn.activePlayerId).id===AI){return find("finish_blockers");}
-  if(state.pendingUpkeep.length){return find("pay_upkeep")??find("decline_upkeep");}
-  if(state.turn.phase==="discard"){
-    const discard=find("discard_card");
-    if(discard)return discard;
-    // Hand size is already legal: skip the optional discard phase.
+function renderOpponentSelect(){
+  const select=$("opponent-select");select.replaceChildren();
+  for(const entry of ladder.getEntries()){
+    const option=document.createElement("option");
+    option.value=entry.opponent.id;
+    option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${entry.defeated?" · sconfitto":""}${entry.unlocked?"":" · bloccato"}`;
+    option.disabled=!entry.unlocked;option.selected=entry.selected;
+    select.append(option);
   }
-  if(state.turn.phase==="main"){
-    const land=find("play_land");if(land)return land;
-    const tap=find("tap_basic_land_for_mana");if(tap)return tap;
-    const cast=actions.filter(a=>a.type==="cast_permanent").sort((a,b)=>manaValue(b.manaCost)-manaValue(a.manaCost))[0];if(cast)return cast;
-  }
-  return find("advance_phase");
+  const next=ladder.getSelected();
+  $("opponent-note").textContent=next.id!==duelOpponent.id?`Prossimo duello: ${next.name}`:"";
 }
-function manaValue(cost=""){return [...String(cost).matchAll(/\{(\d+|[WUBRGC])\}/g)].reduce((n,m)=>n+(Number(m[1])||1),0);}
+function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata",extra_card_drawn:"Pescata aggiuntiva",howling_mine_extra_draw:"Howling Mine: pescata aggiuntiva",black_vise_damage:"Black Vise: danno all’avversario",permanent_untap_skipped_by_meekstone:"Meekstone: creatura non STAPpata"};return names[event.type]??event.type;}
+function dispatch(playerId,action){const result=controller.dispatch(playerId,action);if(!result.ok){addLog(`Azione rifiutata: ${result.error?.message??"errore"}`);return false;}for(const event of result.events??[])addLog(`${playerId===HUMAN?"Tu":duelOpponent.shortName}: ${eventDescription(event)}`);return true;}
+function performHumanAction(action){if(actionBusy||state.status!=="in_progress")return;actionBusy=true;const ok=dispatch(HUMAN,action);actionBusy=false;if(ok){render();runAi();}else render();}
 function runAi(){
   if(!state||state.status!=="in_progress"||actionBusy)return;
   actionBusy=true;
   try{
     const result=runDemoAiTurn({
       state, controller, aiPlayerId:AI, humanPlayerId:HUMAN, dispatch,
-      chooseAiAction
+      chooseAiAction:aiStrategy.chooseAction,
+      selectAttackers:aiStrategy.selectAttackers,
+      selectBlockers:aiStrategy.selectBlockers
     });
     if(result.reason==="human_response_required") addLog("Priorità a te: puoi rispondere con una magia istantanea o un'abilità, oppure passare.");
     if(result.reason==="human_blockers_required") addLog("Dichiara i bloccanti oppure conferma senza bloccare.");
@@ -380,6 +398,11 @@ function startNewDuel() {
   setupGame();
 }
 $("restart-game").addEventListener("click",startNewDuel);
+$("opponent-select").addEventListener("change",event=>{
+  const result=ladder.select(event.target.value);
+  if(!result.ok)addLog("Scala: questo avversario non è ancora disponibile.");
+  render();
+});
 $("deck-search").addEventListener("input",renderDeckEditor);
 $("card-preview-close").addEventListener("click",closeCardPreview);
 $("card-preview-overlay").addEventListener("click",event=>{if(event.target.id==="card-preview-overlay")closeCardPreview();});
