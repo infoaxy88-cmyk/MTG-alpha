@@ -13,7 +13,7 @@ describe("Phase game bootstrap v0.29", () => {
       clear_game_state: vi.fn()
     };
     const bridge = new PhaseWasmBridge(wasm);
-    const session = await bridge.createGame({ cardDatabaseJson: '{"cards":[]}', deckData: { players: [] }, playerCount: 2 });
+    const session = await bridge.createGame({ cardDatabaseJson: '{"cards":[]}', deckData: { player: { main_deck: ["Alpha One"] }, opponent: { main_deck: ["Alpha Two"] } }, playerCount: 2 });
     expect(session.loadedCardCount).toBe(295);
     expect(wasm.initialize_game).toHaveBeenCalledOnce();
     expect(wasm.get_game_state()).toEqual({ turn: 1, phase: "Beginning" });
