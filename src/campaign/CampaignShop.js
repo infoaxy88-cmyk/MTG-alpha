@@ -3,16 +3,19 @@ import { isBasicLand } from "./DeckBuilder.js";
 const SHOP_VERSION = 1;
 export const SHOP_PRICES = Object.freeze({ common: 3, uncommon: 6, rare: 12 });
 /**
- * Tipi di booster. `slots` indica quante carte di ciascuna rarità contiene. I "comuni" includono
- * le terre base (hanno rarità comune). I prezzi stanno sotto la somma dei prezzi delle singole e
- * lo sconto cresce con la quantità di carte comuni: più il booster garantisce carte rare, meno
- * conviene rispetto alle singole.
+ * Tipi di booster. `slots` indica quante carte contiene per ciascun gruppo: le rarità
+ * (`common`, `uncommon`, `rare`) pescano solo carte non terra, mentre `land` pesca terre base.
+ * I prezzi dei booster di carte stanno sotto la somma dei prezzi delle singole e lo sconto cresce
+ * con la quantità di carte comuni: più il booster garantisce carte rare, meno conviene rispetto
+ * alle singole. Nel booster Terre le carte si possono ripetere (le terre base nel catalogo sono
+ * solo dieci) e ogni terra ha la stessa probabilità.
  */
 export const BOOSTER_TYPES = Object.freeze({
-  common: Object.freeze({ id: "common", name: "Booster Comuni e Terre", price: 6, slots: Object.freeze({ common: 10 }) }),
+  common: Object.freeze({ id: "common", name: "Booster Comuni", price: 6, slots: Object.freeze({ common: 10 }) }),
   uncommon: Object.freeze({ id: "uncommon", name: "Booster Non comuni", price: 9, slots: Object.freeze({ uncommon: 5 }) }),
   rare: Object.freeze({ id: "rare", name: "Booster Rare", price: 14, slots: Object.freeze({ rare: 2 }) }),
-  mix: Object.freeze({ id: "mix", name: "Booster Misto", price: 15, slots: Object.freeze({ rare: 1, uncommon: 3, common: 6 }) })
+  mix: Object.freeze({ id: "mix", name: "Booster Misto", price: 15, slots: Object.freeze({ rare: 1, uncommon: 3, common: 6 }) }),
+  lands: Object.freeze({ id: "lands", name: "Booster Terre", price: 5, slots: Object.freeze({ land: 15 }) })
 });
 export const DEFAULT_BOOSTER_TYPE = "mix";
 /**
@@ -218,12 +221,20 @@ export class CampaignShop {
     const type = Object.hasOwn(BOOSTER_TYPES, typeId) ? BOOSTER_TYPES[typeId] : null;
     if (!type) return { ok: false, reason: "unknown_booster" };
     if (!campaign.spendCredits(type.price)) return { ok: false, reason: "insufficient_credits", price: type.price };
-    const remaining = this.cards.filter(card => SHOP_PRICES[card.rarity]);
+    // Le terre base hanno rarità comune ma non escono nei booster di carte: hanno il loro booster.
+    const remaining = this.cards.filter(card => SHOP_PRICES[card.rarity] && !isBasicLand(card));
+    const lands = this.cards.filter(isBasicLand);
     const pack = [];
-    for (const [rarity, count] of Object.entries(type.slots)) {
+    for (const [group, count] of Object.entries(type.slots)) {
       for (let i = 0; i < count; i += 1) {
+        if (group === "land") {
+          if (!lands.length) break;
+          const roll = Math.min(Math.max(this.rng(), 0), 1 - Number.EPSILON);
+          pack.push(lands[Math.floor(roll * lands.length)]);
+          continue;
+        }
         // Mai carte di un'altra rarità: se il pool fosse esaurito il booster resterebbe più corto.
-        const card = this.#randomCard(remaining.filter(item => item.rarity === rarity));
+        const card = this.#randomCard(remaining.filter(item => item.rarity === group));
         if (!card) break;
         pack.push(card);
         remaining.splice(remaining.findIndex(item => item.id === card.id), 1);

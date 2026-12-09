@@ -280,9 +280,8 @@ function renderDeckEditor() {
 }
 
 function describeBooster(type) {
-  const labels = { common: ["comune", "comuni"], uncommon: ["non comune", "non comuni"], rare: ["rara", "rare"] };
-  const parts = Object.entries(type.slots).map(([rarity, count]) => `${count} ${labels[rarity]?.[count === 1 ? 0 : 1] ?? rarity}${rarity === "common" ? " (terre incluse)" : ""}`);
-  return parts.join(", ");
+  const labels = { common: ["comune", "comuni"], uncommon: ["non comune", "non comuni"], rare: ["rara", "rare"], land: ["terra base", "terre base"] };
+  return Object.entries(type.slots).map(([group, count]) => `${count} ${labels[group]?.[count === 1 ? 0 : 1] ?? group}`).join(", ") + (type.slots.land ? " casuali" : "");
 }
 
 function renderShop() {
