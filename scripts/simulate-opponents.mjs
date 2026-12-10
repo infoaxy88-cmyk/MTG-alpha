@@ -9,7 +9,7 @@ const { TurnManager } = await import(R + "engine/TurnManager.js");
 const { ManaManager } = await import(R + "engine/ManaManager.js");
 const { GameController } = await import(R + "engine/GameController.js");
 const { createDemoAiStrategy } = await import(R + "engine/DemoAiStrategy.js");
-const { OPPONENTS, buildOpponentDeck } = await import(R + "campaign/OpponentRegistry.js");
+const { OPPONENTS, buildOpponentDeck, getOpponentAdvantage } = await import(R + "campaign/OpponentRegistry.js");
 
 const db = new CardDatabase(cardData);
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -25,7 +25,9 @@ function play(opp, humanStyle, seed) {
   const controller = new GameController({ gameState: state, zoneManager: zones, turnManager: turns, cardDatabase: db, manaManager: mana });
   for (const c of shuffle([...starter])) zones.createInstance(c, "human", "library");
   for (const c of shuffle(buildOpponentDeck(opp, db))) zones.createInstance(c, "ai", "library");
-  for (const p of ["human", "ai"]) for (let i = 0; i < 7; i++) zones.move(state.getPlayer(p).zones.library[0], "hand");
+  const adv = getOpponentAdvantage(opp);
+  state.getPlayer("ai").life = adv.life;
+  for (const p of ["human", "ai"]) for (let i = 0; i < (p === "ai" ? adv.openingHand : 7); i++) zones.move(state.getPlayer(p).zones.library[0], "hand");
   const strat = { human: createDemoAiStrategy({ state, cardDatabase: db, aiPlayerId: "human", style: humanStyle }), ai: createDemoAiStrategy({ state, cardDatabase: db, aiPlayerId: "ai", style: opp.aiStyle }) };
   const send = (p, a) => { const r = controller.dispatch(p, a); if (!r.ok) throw new Error(`rejected ${p} ${a.type}: ${r.error?.message}`); };
   let steps = 0;

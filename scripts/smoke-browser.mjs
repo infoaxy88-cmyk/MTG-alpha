@@ -66,6 +66,18 @@ if (sellButtons.length) {
   check((await credits()) > c0, `vendita carta accredita crediti (${c0} → ${await credits()})`);
 } else check(false, "nessuna carta vendibile dopo il booster più caro");
 
+// Sblocco e selezione: con i primi cinque avversari sconfitti, il sesto è selezionabile dal menu e parte con vantaggi.
+await page.evaluate(() => localStorage.setItem("magic-alpha-opponents-v1", JSON.stringify({ version: 1, defeated: ["mountain-keeper", "island-mage", "swamp-necromancer", "plains-knight", "shadow-master"], selectedId: "tide-archmage" })));
+await page.reload();
+await page.waitForSelector("#opponent-select option", { state: "attached" });
+const unlocked = await page.$$eval("#opponent-select option", o => o.filter(x => !x.disabled).map(x => x.value));
+check(unlocked.length === 6 && unlocked.includes("tide-archmage"), `vincendo si sblocca il successivo (${unlocked.length} sbloccati)`);
+const label = await page.$eval("#opponent-select option[value=tide-archmage]", o => o.textContent);
+check(/35 cr/.test(label) && /PV/.test(label), `menu mostra premio e vantaggi: ${label}`);
+await page.selectOption("#opponent-select", "tide-archmage");
+await page.click("#restart-game");
+await page.waitForTimeout(300);
+check((await page.textContent("#opponent-name")).includes("Arcimago") && (await page.textContent("#ai-life")).trim() === "24", "duello avviato contro l'Arcimago con 24 PV");
 await page.click("#restart-game");
 await page.waitForTimeout(300);
 check(errors.length === 0, `nessun errore in console${errors.length ? ": " + errors[0] : ""}`);
