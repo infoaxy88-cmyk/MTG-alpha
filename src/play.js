@@ -9,15 +9,18 @@ import { runDemoAiTurn } from "./engine/DemoAiRunner.js";
 import { createDemoAiStrategy } from "./engine/DemoAiStrategy.js";
 import { CampaignProgression } from "./campaign/CampaignProgression.js";
 import { OpponentLadder } from "./campaign/OpponentLadder.js";
-import { buildOpponentDeck, getOpponentAdvantage, describeOpponentAdvantage } from "./campaign/OpponentRegistry.js";
+import { buildOpponentDeck, getOpponentAdvantage, describeOpponentAdvantage, getVictoryReward } from "./campaign/OpponentRegistry.js";
 import { CampaignShop } from "./campaign/CampaignShop.js";
 import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
+import { exportSaves, importSaves } from "./campaign/SaveBackup.js";
 import { getAutoPassAction, describeStack, describePriority } from "./ui/PriorityHelpers.js";
 
 const db = new CardDatabase(cardData);
 const campaign = new CampaignProgression();
 const shop = new CampaignShop({ cardDatabase: db });
 let matchRecorded = false;
+let lastEarned = 0;
+let selectedTheme = "R";
 const ladder = new OpponentLadder();
 const HUMAN = "human";
 const AI = "opponent"; // id del giocatore automatico; nome, mazzo e stile vengono dal profilo scelto
@@ -223,7 +226,7 @@ function actionClass(action){if(["advance_phase","finish_attackers","finish_bloc
 function renderActions(){
   const target=$("legal-actions");target.replaceChildren();
   if(state.status!=="in_progress"){$("action-count").textContent="Partita conclusa";const p=document.createElement("p");p.className="empty";p.textContent=state.winnerId===HUMAN?"Hai vinto!":`${duelOpponent.name} ha vinto.`;target.append(p);return;}
-  const actions=controller.getLegalActions(HUMAN);$("action-count").textContent=`${actions.length} azioni`;
+  const actions=controller.getLegalActions(HUMAN);$("action-count").textContent=`${actions.length} ${actions.length===1?"azione":"azioni"}`;
   if(!actions.length){const p=document.createElement("p");p.className="empty";p.textContent="Nessuna azione disponibile in questo momento.";target.append(p);return;}
   for(const action of actions){const button=document.createElement("button");button.className=`action-button ${actionClass(action)}`;button.textContent=action.label??action.type;button.disabled=actionBusy;button.addEventListener("click",()=>performHumanAction(action));target.append(button);}
 }
@@ -302,12 +305,34 @@ function renderShop() {
     const meta = document.createElement("span"); meta.textContent = describeBooster(type);
     details.append(name, meta);
     const buy = document.createElement("button"); buy.type = "button"; buy.className = "shop-buy small"; buy.textContent = `${type.price} cr`; buy.disabled = profile.credits < type.price;
-    buy.title = `Acquista: ${type.name}`;
+    buy.title = profile.credits < type.price ? `Ti mancano ${type.price - profile.credits} crediti` : `Acquista: ${type.name}`;
     buy.addEventListener("click", () => {
       const result = shop.buyBooster(campaign, type.id);
       if (!result.ok) { addLog(`Negozio: crediti insufficienti per acquistare ${type.name}.`); render(); return; }
       $("booster-result").textContent = `${type.name} aperto (${result.cards.length} carte): ${result.cards.map(card => card.name).join(" · ")}`;
       addLog(`Negozio: ${type.name} acquistato per ${result.price} crediti (${result.cards.length} carte aggiunte alla collezione).`);
+      render();
+    });
+    row.append(details, buy); boosterList.append(row);
+  }
+  {
+    // Booster a tema: si sceglie il colore, poi si acquista.
+    const row = document.createElement("div"); row.className = "booster-option booster-theme";
+    const details = document.createElement("div"); details.className = "booster-option-details";
+    const name = document.createElement("strong"); name.textContent = "Booster a tema";
+    const select = document.createElement("select"); select.id = "theme-select"; select.setAttribute("aria-label", "Tema del booster");
+    for (const theme of shop.getThemes()) { const option = document.createElement("option"); option.value = theme.id; option.textContent = theme.name; option.selected = theme.id === selectedTheme; select.append(option); }
+    select.addEventListener("change", () => { selectedTheme = select.value; renderShop(); });
+    const theme = shop.getThemes().find(item => item.id === selectedTheme) ?? shop.getThemes()[0];
+    const meta = document.createElement("span"); meta.textContent = `${describeBooster(theme)} · tutte del colore scelto`;
+    details.append(name, select, meta);
+    const buy = document.createElement("button"); buy.type = "button"; buy.id = "theme-buy"; buy.className = "shop-buy small"; buy.textContent = `${theme.price} cr`; buy.disabled = profile.credits < theme.price;
+    buy.title = profile.credits < theme.price ? `Ti mancano ${theme.price - profile.credits} crediti` : `Acquista: Booster a tema ${theme.name}`;
+    buy.addEventListener("click", () => {
+      const result = shop.buyBooster(campaign, "theme", { theme: theme.id });
+      if (!result.ok) { addLog("Negozio: crediti insufficienti per il booster a tema."); render(); return; }
+      $("booster-result").textContent = `${result.type.name} aperto (${result.cards.length} carte): ${result.cards.map(card => card.name).join(" · ")}`;
+      addLog(`Negozio: ${result.type.name} acquistato per ${result.price} crediti (${result.cards.length} carte aggiunte alla collezione).`);
       render();
     });
     row.append(details, buy); boosterList.append(row);
@@ -322,6 +347,7 @@ function renderShop() {
     details.append(name, meta);
     makeCardPreviewInteractive(details, offer.card);
     const buy = document.createElement("button"); buy.className = "shop-buy small"; buy.textContent = `${offer.price} cr`; buy.disabled = profile.credits < offer.price;
+    buy.title = buy.disabled ? `Ti mancano ${offer.price - profile.credits} crediti` : `Acquista ${offer.card.name}`;
     buy.addEventListener("click", () => {
       const result = shop.buySingle(offer.id, campaign);
       if (!result.ok) { addLog("Negozio: crediti insufficienti o offerta non più disponibile."); render(); return; }
@@ -369,8 +395,11 @@ function render(){
   if(state.status!=="in_progress"&&!matchRecorded){
     matchRecorded=true;
     const playerWon=state.winnerId===HUMAN;
-    const result=campaign.recordMatch({playerWon,reward:duelOpponent.reward});
-    addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
+    const repeat=ladder.isDefeated(duelOpponent.id);
+    const result=campaign.recordMatch({playerWon,reward:getVictoryReward(duelOpponent,repeat)});
+    addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria${repeat?" (ripetuta: metà ricompensa, minimo 10)":""}.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
+    lastEarned=result.earnedCredits;
+    if(!playerWon)ladder.recordDefeat(duelOpponent.id);
     if(playerWon){
       const progress=ladder.recordVictory(duelOpponent.id);
       if(progress.newlyUnlocked)addLog(`Scala: sbloccato ${progress.newlyUnlocked.name}.`);
@@ -389,7 +418,7 @@ function render(){
   renderZone("human-battlefield",HUMAN,"battlefield");renderZone("ai-battlefield",AI,"battlefield");renderHand();renderMana();renderActions();
   $("stack-indicator").textContent=describeStack(state,db,{humanId:HUMAN,opponentName:duelOpponent.shortName});
   $("game-status").textContent=state.status==="in_progress"?"Partita in corso":(state.winnerId===HUMAN?"Vittoria":"Sconfitta");
-  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${duelOpponent.reward} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":duelOpponent.shortName}.`);
+  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${lastEarned} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):(state.turn.activePlayerId===HUMAN?"È il tuo turno.":`È il turno di ${duelOpponent.shortName}.`));
   const log=$("game-log");log.replaceChildren();for(const line of logLines){const li=document.createElement("li");li.textContent=line;log.append(li);}
   renderOpponentSelect();
   renderShop();
@@ -399,7 +428,7 @@ function renderOpponentSelect(){
   for(const entry of ladder.getEntries()){
     const option=document.createElement("option");
     option.value=entry.opponent.id;
-    option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${describeOpponentAdvantage(entry.opponent)?` · ${describeOpponentAdvantage(entry.opponent)}`:""}${entry.defeated?" · sconfitto":""}${entry.unlocked?"":" · bloccato"}`;
+    option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${describeOpponentAdvantage(entry.opponent)?` · ${describeOpponentAdvantage(entry.opponent)}`:""}${entry.defeated?" · sconfitto":""}${entry.record.wins+entry.record.losses?` · ${entry.record.wins}V-${entry.record.losses}S`:""}${entry.unlocked?"":" · bloccato"}`;
     option.disabled=!entry.unlocked;option.selected=entry.selected;
     select.append(option);
   }
@@ -450,3 +479,33 @@ $("card-preview-close").addEventListener("click",closeCardPreview);
 $("card-preview-overlay").addEventListener("click",event=>{if(event.target.id==="card-preview-overlay")closeCardPreview();});
 document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!$("card-preview-overlay").hidden)closeCardPreview();});
 setupGame();
+
+// Esporta/importa i salvataggi (campagna, negozio, scala, mazzo) in un file JSON.
+(function setupSaveTools(){
+  const message=text=>{$("save-message").textContent=text;};
+  $("save-export").addEventListener("click",()=>{
+    try{
+      const blob=new Blob([exportSaves(localStorage)],{type:"application/json"});
+      const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download="magic-alpha-salvataggio.json";
+      document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      message("Salvataggio esportato.");
+    }catch{message("Impossibile esportare il salvataggio.");}
+  });
+  $("save-import").addEventListener("click",()=>$("save-import-file").click());
+  $("save-import-file").addEventListener("change",async event=>{
+    const file=event.target.files?.[0];event.target.value="";
+    if(!file)return;
+    const result=importSaves(localStorage,await file.text());
+    if(result.ok){message("Salvataggio importato: ricarico la pagina…");setTimeout(()=>location.reload(),600);}
+    else message(`Importazione non riuscita (${result.reason}). I tuoi dati non sono stati modificati.`);
+  });
+})();
+
+// La guida "Come si gioca" è aperta solo alla prima visita.
+(function setupHowToPlay(){
+  const panel=$("how-to-play");
+  let seen=false;
+  try{seen=localStorage.getItem("magic-alpha-howto-seen")==="1";}catch{}
+  panel.open=!seen;
+  panel.addEventListener("toggle",()=>{if(!panel.open){try{localStorage.setItem("magic-alpha-howto-seen","1");}catch{}}});
+})();

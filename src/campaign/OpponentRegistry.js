@@ -74,6 +74,17 @@ export const OPPONENTS = deepFreeze([
   }
 ]);
 
+/** Una vittoria ripetuta contro un avversario già sconfitto vale la metà (arrotondata per eccesso), con un minimo di 10 crediti. */
+export const REPEAT_REWARD_FACTOR = 0.5;
+export const REPEAT_REWARD_MINIMUM = 10;
+
+export function getVictoryReward(opponent, alreadyDefeated) {
+  if (!opponent || !Number.isSafeInteger(opponent.reward) || opponent.reward < 0) throw new TypeError("Profilo avversario non valido.");
+  if (!alreadyDefeated) return opponent.reward;
+  // Mai più del premio pieno, anche quando il minimo lo supererebbe.
+  return Math.min(opponent.reward, Math.max(REPEAT_REWARD_MINIMUM, Math.ceil(opponent.reward * REPEAT_REWARD_FACTOR)));
+}
+
 export const DEFAULT_LIFE = 20;
 export const DEFAULT_OPENING_HAND = 7;
 

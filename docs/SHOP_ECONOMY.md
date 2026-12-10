@@ -36,3 +36,9 @@ Offerte e booster di carte estraggono le carte con peso `1 / (1 + copie possedut
 
 ## Compatibilità
 Il formato di salvataggio resta alla versione 1: il solo campo nuovo, `refreshedAtMatch`, è opzionale e i salvataggi precedenti continuano a funzionare. `CampaignProgression` guadagna `addCredits(amount)`.
+
+## Booster a tema
+Il negozio ha una sesta riga, «Booster a tema», con un menu per scegliere il colore (`THEMES` in `CampaignShop.js`). `buyBooster(campaign, "theme", { theme })`:
+- Bianco, Blu, Nero, Rosso, Verde: 1 rara, 3 non comuni e 6 comuni, tutte del colore scelto; 18 crediti (il Misto costa 15: la differenza paga la scelta).
+- Artefatti e terre (carte senza colore, terre base escluse): 2 rare e 4 non comuni, 18 crediti.
+- Il valore di rivendita massimo (5 crediti i colori, 8 gli artefatti) resta molto sotto il prezzo. Un tema o un'opzione sconosciuti vengono rifiutati senza spendere crediti.

@@ -31,9 +31,18 @@
     <section class="controls-panel">
       <div class="controls-heading"><div><p class="eyebrow">CENTRO COMANDI</p><h2>Azioni disponibili</h2></div><span id="action-count" class="muted"></span></div>
       <div id="legal-actions" class="action-list"><p class="empty">Caricamento delle azioni…</p></div>
+      <details id="how-to-play" class="log-panel how-to-play"><summary>Come si gioca</summary>
+        <ol>
+          <li><strong>Terra:</strong> una per turno dalla mano; poi tocca la terra per ottenere mana.</li>
+          <li><strong>Creature:</strong> lancia una creatura pagando il suo costo. Si risolve quando entrambi passate la priorità (se non hai risposte, avviene da sola).</li>
+          <li><strong>Attacco:</strong> dalla fase di attacco scegli le creature che non sono appena entrate; poi conferma.</li>
+          <li><strong>Blocco:</strong> quando l'avversario attacca, assegna i tuoi bloccanti oppure conferma senza bloccare.</li>
+          <li><strong>Vittoria:</strong> porta l'avversario a 0 punti vita. Vincere dà crediti per il negozio e sblocca l'avversario successivo.</li>
+        </ol>
+      </details>
       <details class="log-panel"><summary>Registro della partita</summary><ol id="game-log"></ol></details>
     </section>
-    <section class="shop-panel" aria-label="Negozio e collezione">
+    <section id="shop-panel" class="shop-panel" aria-label="Negozio e collezione">
       <div class="shop-heading"><div><p class="eyebrow">TRA UN DUELLO E L'ALTRO</p><h2>Negozio e collezione</h2><p class="shop-intro">Spendi i crediti guadagnati per acquistare carte singole o aprire booster casuali, oppure vendi le copie che non usi nel mazzo.</p></div><div class="shop-wallet"><span>PORTAFOGLIO</span><strong id="shop-credits">0</strong><small>crediti</small></div></div>
       <div class="shop-grid">
         <section class="shop-section">
@@ -73,12 +82,14 @@
         <section class="campaign-summary" aria-label="Progressi campagna">
           <h2>CAMPAGNA</h2>
           <div class="campaign-credits"><span>Crediti disponibili</span><strong id="campaign-credits">0</strong></div>
+          <a class="shop-link" href="#shop-panel">Vai al negozio ↓</a>
           <div class="campaign-stats">
             <div><strong id="campaign-wins">0</strong><span>Vittorie</span></div>
             <div><strong id="campaign-losses">0</strong><span>Sconfitte</span></div>
             <div><strong id="campaign-matches">0</strong><span>Duelli</span></div>
           </div>
-          <p>Le vittorie assegnano 10 crediti. Le sconfitte non sottraggono crediti.</p>
+          <p>Ogni avversario ha il suo premio (indicato nel menu); battere di nuovo un avversario già sconfitto vale la metà (minimo 10). Le sconfitte non sottraggono crediti.</p>
+          <div class="save-tools"><button id="save-export" class="quiet" type="button">Esporta salvataggio</button><button id="save-import" class="quiet" type="button">Importa salvataggio</button><input id="save-import-file" type="file" accept="application/json,.json" hidden><small id="save-message" aria-live="polite"></small></div>
         </section>
         <section class="life-summary" aria-label="Punti vita">
           <h2>PUNTI VITA</h2>

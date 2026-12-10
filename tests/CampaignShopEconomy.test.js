@@ -3,7 +3,7 @@ import cardData from "../src/data/cards-alpha.json";
 import { CardDatabase } from "../src/cards/CardDatabase.js";
 import { isBannedCard } from "../src/cards/BannedCards.js";
 import { CampaignProgression } from "../src/campaign/CampaignProgression.js";
-import { CampaignShop, BOOSTER_TYPES, SELL_PRICES, SHOP_PRICES, getBoosterSellValue } from "../src/campaign/CampaignShop.js";
+import { CampaignShop, BOOSTER_TYPES, THEMES, THEMED_BOOSTER, SELL_PRICES, SHOP_PRICES, getBoosterSellValue } from "../src/campaign/CampaignShop.js";
 import { DeckBuilder, isBasicLand } from "../src/campaign/DeckBuilder.js";
 
 const KEY = "magic-alpha-shop-v1";
@@ -357,5 +357,52 @@ describe("CampaignShop — booster types", () => {
     expect(shop.buyBooster(campaign, "rare")).toMatchObject({ ok: false, reason: "insufficient_credits", price: BOOSTER_TYPES.rare.price });
     expect(campaign.getProfile().credits).toBe(BOOSTER_TYPES.rare.price - 1);
     expect(shop.getCollectionSize()).toBe(0);
+  });
+});
+
+describe("themed boosters", () => {
+  const colorOf = card => card.color ?? [];
+
+  it("only contains cards of the chosen colour, in the right rarities, never basic lands or banned cards", () => {
+    for (const theme of Object.values(THEMES)) {
+      for (let seed = 1; seed <= 25; seed += 1) {
+        const { shop, campaign } = setup({ rng: mulberry(seed) });
+        campaign.addCredits(theme.price);
+        const result = shop.buyBooster(campaign, "theme", { theme: theme.id });
+        expect(result.ok).toBe(true);
+        expect(result.type.name).toContain(theme.name);
+        const { cards } = result;
+        expect(cards).toHaveLength(Object.values(theme.slots).reduce((a, b) => a + b, 0));
+        for (const [rarity, count] of Object.entries(theme.slots)) expect(cards.filter(card => card.rarity === rarity)).toHaveLength(count);
+        for (const card of cards) {
+          expect(theme.id === "A" ? colorOf(card).length === 0 : colorOf(card).includes(theme.id)).toBe(true);
+          expect(isBasicLand(card) || isBannedCard(card)).toBe(false);
+        }
+        expect(new Set(cards.map(card => card.id)).size).toBe(cards.length);
+      }
+    }
+  });
+
+  it("charges the theme price, adds the cards to the collection and never pays back more than it costs", () => {
+    const { shop, campaign } = setup({ rng: mulberry(3) });
+    campaign.addCredits(50);
+    const before = campaign.getProfile().credits;
+    const { cards, price } = shop.buyBooster(campaign, "theme", { theme: "U" });
+    expect(campaign.getProfile().credits).toBe(before - price);
+    for (const card of cards) expect(shop.getInventory().find(entry => entry.cardId === card.id)?.count).toBeGreaterThan(0);
+    for (const theme of Object.values(THEMES)) expect(getBoosterSellValue({ slots: theme.slots })).toBeLessThan(theme.price);
+    expect(THEMED_BOOSTER.price).toBeGreaterThan(BOOSTER_TYPES.mix.price);
+  });
+
+  it("refuses an unknown theme or insufficient credits without spending anything", () => {
+    const { shop, campaign } = setup({ rng: mulberry(4) });
+    campaign.addCredits(100);
+    const before = campaign.getProfile().credits;
+    expect(shop.buyBooster(campaign, "theme", { theme: "Z" })).toEqual({ ok: false, reason: "unknown_theme" });
+    expect(shop.buyBooster(campaign, "theme")).toEqual({ ok: false, reason: "unknown_theme" });
+    expect(campaign.getProfile().credits).toBe(before);
+    const poor = setup({ rng: mulberry(5) });
+    expect(poor.shop.buyBooster(poor.campaign, "theme", { theme: "R" }).reason).toBe("insufficient_credits");
+    expect(Object.keys(BOOSTER_TYPES)).not.toContain("theme");
   });
 });

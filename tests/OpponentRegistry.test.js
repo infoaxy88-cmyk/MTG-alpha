@@ -6,7 +6,7 @@ import { DECK_SIZE, isBasicLand } from "../src/campaign/DeckBuilder.js";
 import {
   AI_STYLE_IDS, OPPONENTS, OPPONENT_DECK_SIZE, OPPONENT_LANDS,
   DEFAULT_LIFE, DEFAULT_OPENING_HAND, buildOpponentDeck, describeOpponentAdvantage,
-  getOpponentAdvantage, getOpponentById, listOpponents
+  getOpponentAdvantage, getOpponentById, getVictoryReward, listOpponents
 } from "../src/campaign/OpponentRegistry.js";
 
 const db = new CardDatabase(cardData);
@@ -95,5 +95,22 @@ describe("OpponentRegistry", () => {
     expect(() => buildOpponentDeck({ ...base, creatures: [["Hill Giant", 4]] }, db)).toThrow("carte invece di");
     expect(() => buildOpponentDeck(null, db)).toThrow(TypeError);
     expect(() => buildOpponentDeck(OPPONENTS[0], null)).toThrow(TypeError);
+  });
+
+  it("pays half (rounded up) for repeat victories, at least 10 and never more than the first win", () => {
+    for (const opponent of OPPONENTS) {
+      const repeat = getVictoryReward(opponent, true);
+      expect(getVictoryReward(opponent, false)).toBe(opponent.reward);
+      expect(repeat).toBe(Math.min(opponent.reward, Math.max(10, Math.ceil(opponent.reward / 2))));
+      expect(repeat).toBeGreaterThanOrEqual(Math.min(10, opponent.reward));
+      expect(repeat).toBeLessThanOrEqual(opponent.reward);
+    }
+    expect(getVictoryReward({ reward: 10 }, true)).toBe(10);
+    expect(getVictoryReward({ reward: 12 }, true)).toBe(10);
+    expect(getVictoryReward({ reward: 15 }, true)).toBe(10);
+    expect(getVictoryReward({ reward: 35 }, true)).toBe(18);
+    expect(getVictoryReward({ reward: 90 }, true)).toBe(45);
+    expect(getVictoryReward({ reward: 6 }, true)).toBe(6);
+    expect(() => getVictoryReward(null, false)).toThrow(TypeError);
   });
 });

@@ -37,26 +37,34 @@ await page.waitForSelector("#opponent-select option", { state: "attached", timeo
 const options = await page.$$eval("#opponent-select option", o => o.map(x => x.textContent));
 check(options.length >= 2, `selettore avversari popolato (${options.length})`);
 check((await page.textContent("#legal-actions")).trim().length > 0, "azioni legali mostrate");
+check(await page.$eval("#how-to-play", d => d.open), "guida «Come si gioca» aperta alla prima visita");
 
 // Gli avversari non sbloccati sono disabilitati: nel profilo vergine ne è disponibile uno solo.
 const locked = await page.$$eval("#opponent-select option", o => o.filter(x => x.disabled).length);
 check(locked === options.length - 1, `solo il primo avversario è sbloccato (bloccati: ${locked})`);
 const name = (await page.textContent("#opponent-name")).trim();
 check(name.length > 0 && (await page.textContent("#duel-subhead")).includes(name), `avversario attivo: ${name}`);
-const boosters = await page.$$("#booster-list button");
+const boosters = await page.$$("#booster-list .booster-option:not(.booster-theme) button");
 check(boosters.length === 5, `5 booster nel negozio (${boosters.length})`);
 const credits = async () => Number((await page.textContent("#shop-credits")).trim());
 await page.evaluate(() => { const k = "magic-alpha-campaign-v1"; const c = JSON.parse(localStorage.getItem(k) || "{}"); c.credits = 100; localStorage.setItem(k, JSON.stringify(c)); });
 await page.reload();
-await page.waitForSelector("#booster-list button");
+await page.waitForSelector("#booster-list .booster-option:not(.booster-theme) button");
 const before = await credits();
 // Compra il booster più caro (contiene rare/non comuni, quindi carte vendibili).
-const prices = await page.$$eval("#booster-list button", b => b.map(x => parseInt(x.textContent, 10)));
-await (await page.$$("#booster-list button"))[prices.indexOf(Math.max(...prices))].click();
+const prices = await page.$$eval("#booster-list .booster-option:not(.booster-theme) button", b => b.map(x => parseInt(x.textContent, 10)));
+await (await page.$$("#booster-list .booster-option:not(.booster-theme) button"))[prices.indexOf(Math.max(...prices))].click();
 await page.waitForTimeout(300);
 const after = await credits();
 check(after < before, `acquisto booster scala i crediti (${before} → ${after})`);
 check(!/Nessun booster aperto/.test(await page.textContent("#booster-result")), "risultato booster mostrato");
+
+// Booster a tema: sceglie Verde dal menu e lo acquista.
+await page.selectOption("#theme-select", "G");
+const themeBefore = await credits();
+await page.click("#theme-buy");
+await page.waitForTimeout(300);
+check((await credits()) === themeBefore - 18 && (await page.textContent("#booster-result")).includes("Booster a tema: Verde"), "booster a tema Verde acquistato (-18 crediti)");
 
 const sellButtons = await page.$$("#collection-list .shop-sell:not([disabled])");
 if (sellButtons.length) {
@@ -78,6 +86,19 @@ await page.selectOption("#opponent-select", "tide-archmage");
 await page.click("#restart-game");
 await page.waitForTimeout(300);
 check((await page.textContent("#opponent-name")).includes("Arcimago") && (await page.textContent("#ai-life")).trim() === "24", "duello avviato contro l'Arcimago con 24 PV");
+// Esporta/importa: scarica il salvataggio, azzera i crediti, reimporta e ritrova il valore.
+const [download] = await Promise.all([page.waitForEvent("download"), page.click("#save-export")]);
+const exportedPath = await download.path();
+const exported = JSON.parse(fs.readFileSync(exportedPath, "utf8"));
+check(exported.format === "magic-alpha-save" && Object.keys(exported.saves).length >= 3, `esportazione contiene i salvataggi (${Object.keys(exported.saves).length})`);
+const creditsBefore = JSON.parse(exported.saves["magic-alpha-campaign-v1"]).credits;
+await page.evaluate(() => { const k = "magic-alpha-campaign-v1"; const c = JSON.parse(localStorage.getItem(k)); c.credits = 0; localStorage.setItem(k, JSON.stringify(c)); });
+await page.setInputFiles("#save-import-file", exportedPath);
+await page.waitForLoadState("load");
+await page.waitForTimeout(1200);
+await page.waitForSelector("#shop-credits");
+check((await credits()) === creditsBefore, `importazione ripristina i crediti (${creditsBefore})`);
+
 await page.click("#restart-game");
 await page.waitForTimeout(300);
 check(errors.length === 0, `nessun errore in console${errors.length ? ": " + errors[0] : ""}`);

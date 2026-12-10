@@ -19,6 +19,28 @@ export const BOOSTER_TYPES = Object.freeze({
   lands: Object.freeze({ id: "lands", name: "Booster Terre", price: 5, slots: Object.freeze({ land: 15 }) })
 });
 export const DEFAULT_BOOSTER_TYPE = "mix";
+
+/**
+ * Booster a tema: tutte le carte sono del colore scelto (le carte multicolore non esistono in Alpha).
+ * Come il Misto ma costano di più, perché si sceglie il colore. "artifact" raccoglie artefatti e terre
+ * non base, che non hanno comuni: due rare e quattro non comuni.
+ */
+export const THEMED_BOOSTER = Object.freeze({
+  id: "theme", name: "Booster a tema", price: 18,
+  slots: Object.freeze({ rare: 1, uncommon: 3, common: 6 })
+});
+export const THEMES = Object.freeze({
+  W: Object.freeze({ id: "W", name: "Bianco", price: 18, slots: THEMED_BOOSTER.slots }),
+  U: Object.freeze({ id: "U", name: "Blu", price: 18, slots: THEMED_BOOSTER.slots }),
+  B: Object.freeze({ id: "B", name: "Nero", price: 18, slots: THEMED_BOOSTER.slots }),
+  R: Object.freeze({ id: "R", name: "Rosso", price: 18, slots: THEMED_BOOSTER.slots }),
+  G: Object.freeze({ id: "G", name: "Verde", price: 18, slots: THEMED_BOOSTER.slots }),
+  A: Object.freeze({ id: "A", name: "Artefatti e terre", price: 18, slots: Object.freeze({ rare: 2, uncommon: 4 }) })
+});
+function matchesTheme(card, theme) {
+  const colors = card.color ?? [];
+  return theme === "A" ? colors.length === 0 : colors.includes(theme);
+}
 /**
  * Prezzi di vendita, volutamente bassi (circa un sesto del prezzo di acquisto). I comuni e le terre
  * base non si vendono: ogni booster ne contiene molti e rivenderli renderebbe conveniente comprare
@@ -217,12 +239,19 @@ export class CampaignShop {
 
   getBoosterTypes() { return Object.values(BOOSTER_TYPES); }
 
-  buyBooster(campaign, typeId = DEFAULT_BOOSTER_TYPE) {
-    const type = Object.hasOwn(BOOSTER_TYPES, typeId) ? BOOSTER_TYPES[typeId] : null;
+  getThemes() { return Object.values(THEMES); }
+
+  buyBooster(campaign, typeId = DEFAULT_BOOSTER_TYPE, { theme } = {}) {
+    let type = Object.hasOwn(BOOSTER_TYPES, typeId) ? BOOSTER_TYPES[typeId] : null;
+    if (typeId === THEMED_BOOSTER.id) {
+      const chosen = typeof theme === "string" && Object.hasOwn(THEMES, theme) ? THEMES[theme] : null;
+      if (!chosen) return { ok: false, reason: "unknown_theme" };
+      type = { ...THEMED_BOOSTER, name: `${THEMED_BOOSTER.name}: ${chosen.name}`, price: chosen.price, slots: chosen.slots, theme: chosen.id };
+    }
     if (!type) return { ok: false, reason: "unknown_booster" };
     if (!campaign.spendCredits(type.price)) return { ok: false, reason: "insufficient_credits", price: type.price };
     // Le terre base hanno rarità comune ma non escono nei booster di carte: hanno il loro booster.
-    const remaining = this.cards.filter(card => SHOP_PRICES[card.rarity] && !isBasicLand(card));
+    const remaining = this.cards.filter(card => SHOP_PRICES[card.rarity] && !isBasicLand(card) && (!type.theme || matchesTheme(card, type.theme)));
     const lands = this.cards.filter(isBasicLand);
     const pack = [];
     for (const [group, count] of Object.entries(type.slots)) {
