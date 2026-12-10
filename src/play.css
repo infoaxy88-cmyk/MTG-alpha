@@ -145,3 +145,7 @@ html{scroll-behavior:smooth}
   .opponent-hidden{white-space:normal}
   .opponent-zone .player-heading{flex-wrap:wrap}
 }
+
+.practice-toggle{display:flex;align-items:flex-start;gap:6px;margin-top:6px;font-size:11px;color:var(--muted)}
+.practice-toggle input{margin-top:2px}
+.practice-toggle label{letter-spacing:0;text-transform:none}

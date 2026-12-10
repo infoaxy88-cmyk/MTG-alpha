@@ -99,6 +99,18 @@ await page.waitForTimeout(1200);
 await page.waitForSelector("#shop-credits");
 check((await credits()) === creditsBefore, `importazione ripristina i crediti (${creditsBefore})`);
 
+// Sfida libera: tutti gli avversari selezionabili; vincere o perdere non cambia crediti né sblocchi.
+await page.check("#practice-toggle");
+const practiceOptions = await page.$$eval("#opponent-select option", o => o.filter(x => !x.disabled).length);
+check(practiceOptions === options.length, `sfida libera: tutti gli avversari selezionabili (${practiceOptions}/${options.length})`);
+await page.selectOption("#opponent-select", "abyss-lord");
+await page.click("#restart-game");
+await page.waitForTimeout(300);
+check((await page.textContent("#opponent-name")).includes("Abisso") && (await page.textContent("#ai-life")).trim() === "30", "sfida libera: duello contro il Signore dell'Abisso (30 PV)");
+const ladderSave = await page.evaluate(() => localStorage.getItem("magic-alpha-opponents-v1"));
+check(!JSON.parse(ladderSave).selectedId || JSON.parse(ladderSave).selectedId !== "abyss-lord", "sfida libera non altera la selezione della scala");
+await page.uncheck("#practice-toggle");
+
 // Ultima azione dell'avversario: avanzando le fasi tocca all'IA, e la riga compare.
 await page.click("#restart-game");
 await page.waitForTimeout(300);

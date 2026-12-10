@@ -79,3 +79,6 @@ La prima vittoria contro un avversario paga `reward`; le successive ne pagano la
 
 ## Esporta e importa
 I pulsanti «Esporta salvataggio» e «Importa salvataggio» del riquadro Campagna scaricano/ricaricano un file con i quattro salvataggi (`SaveBackup.js`). L'importazione controlla tutto prima di scrivere e copia i dati sovrascritti in `<chiave>.backup`.
+
+## Sfida libera
+Con la casella «Sfida libera» attiva il menu elenca tutti gli avversari (anche i bloccati) e i duelli non hanno effetti sulla campagna: niente crediti, sblocchi o registro. Serve per provare un mazzo contro un avversario più forte senza rischiare la progressione; la scelta della scala non cambia.
