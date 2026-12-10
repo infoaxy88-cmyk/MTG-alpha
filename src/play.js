@@ -20,6 +20,7 @@ const campaign = new CampaignProgression();
 const shop = new CampaignShop({ cardDatabase: db });
 let matchRecorded = false;
 let lastEarned = 0;
+let selectedTheme = "R";
 const ladder = new OpponentLadder();
 const HUMAN = "human";
 const AI = "opponent"; // id del giocatore automatico; nome, mazzo e stile vengono dal profilo scelto
@@ -310,6 +311,28 @@ function renderShop() {
       if (!result.ok) { addLog(`Negozio: crediti insufficienti per acquistare ${type.name}.`); render(); return; }
       $("booster-result").textContent = `${type.name} aperto (${result.cards.length} carte): ${result.cards.map(card => card.name).join(" · ")}`;
       addLog(`Negozio: ${type.name} acquistato per ${result.price} crediti (${result.cards.length} carte aggiunte alla collezione).`);
+      render();
+    });
+    row.append(details, buy); boosterList.append(row);
+  }
+  {
+    // Booster a tema: si sceglie il colore, poi si acquista.
+    const row = document.createElement("div"); row.className = "booster-option booster-theme";
+    const details = document.createElement("div"); details.className = "booster-option-details";
+    const name = document.createElement("strong"); name.textContent = "Booster a tema";
+    const select = document.createElement("select"); select.id = "theme-select"; select.setAttribute("aria-label", "Tema del booster");
+    for (const theme of shop.getThemes()) { const option = document.createElement("option"); option.value = theme.id; option.textContent = theme.name; option.selected = theme.id === selectedTheme; select.append(option); }
+    select.addEventListener("change", () => { selectedTheme = select.value; renderShop(); });
+    const theme = shop.getThemes().find(item => item.id === selectedTheme) ?? shop.getThemes()[0];
+    const meta = document.createElement("span"); meta.textContent = `${describeBooster(theme)} · tutte del colore scelto`;
+    details.append(name, select, meta);
+    const buy = document.createElement("button"); buy.type = "button"; buy.id = "theme-buy"; buy.className = "shop-buy small"; buy.textContent = `${theme.price} cr`; buy.disabled = profile.credits < theme.price;
+    buy.title = `Acquista: Booster a tema ${theme.name}`;
+    buy.addEventListener("click", () => {
+      const result = shop.buyBooster(campaign, "theme", { theme: theme.id });
+      if (!result.ok) { addLog("Negozio: crediti insufficienti per il booster a tema."); render(); return; }
+      $("booster-result").textContent = `${result.type.name} aperto (${result.cards.length} carte): ${result.cards.map(card => card.name).join(" · ")}`;
+      addLog(`Negozio: ${result.type.name} acquistato per ${result.price} crediti (${result.cards.length} carte aggiunte alla collezione).`);
       render();
     });
     row.append(details, buy); boosterList.append(row);

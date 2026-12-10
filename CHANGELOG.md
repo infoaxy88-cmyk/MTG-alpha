@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.59.0
+
+- **Booster a tema:** scegli il colore (Bianco, Blu, Nero, Rosso, Verde) o «Artefatti e terre» da un menu e acquista un booster con tutte le carte di quel colore. I cinque colori hanno la stessa composizione del Misto (1 rara, 3 non comuni, 6 comuni) per 18 crediti; «Artefatti e terre» contiene 2 rare e 4 non comuni (non esistono comuni incolori) allo stesso prezzo. Mai terre base né carte bandite, e il valore di rivendita resta ben sotto il prezzo.
+
 ## 0.58.0
 
 - Le vittorie ripetute contro un avversario già sconfitto valgono la metà (arrotondata per eccesso), con un minimo di 10 crediti: il primo successo paga il premio pieno, così non si può far crescere l'economia ripetendo l'avversario più ricco.

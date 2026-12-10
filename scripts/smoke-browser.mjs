@@ -44,20 +44,27 @@ const locked = await page.$$eval("#opponent-select option", o => o.filter(x => x
 check(locked === options.length - 1, `solo il primo avversario è sbloccato (bloccati: ${locked})`);
 const name = (await page.textContent("#opponent-name")).trim();
 check(name.length > 0 && (await page.textContent("#duel-subhead")).includes(name), `avversario attivo: ${name}`);
-const boosters = await page.$$("#booster-list button");
+const boosters = await page.$$("#booster-list .booster-option:not(.booster-theme) button");
 check(boosters.length === 5, `5 booster nel negozio (${boosters.length})`);
 const credits = async () => Number((await page.textContent("#shop-credits")).trim());
 await page.evaluate(() => { const k = "magic-alpha-campaign-v1"; const c = JSON.parse(localStorage.getItem(k) || "{}"); c.credits = 100; localStorage.setItem(k, JSON.stringify(c)); });
 await page.reload();
-await page.waitForSelector("#booster-list button");
+await page.waitForSelector("#booster-list .booster-option:not(.booster-theme) button");
 const before = await credits();
 // Compra il booster più caro (contiene rare/non comuni, quindi carte vendibili).
-const prices = await page.$$eval("#booster-list button", b => b.map(x => parseInt(x.textContent, 10)));
-await (await page.$$("#booster-list button"))[prices.indexOf(Math.max(...prices))].click();
+const prices = await page.$$eval("#booster-list .booster-option:not(.booster-theme) button", b => b.map(x => parseInt(x.textContent, 10)));
+await (await page.$$("#booster-list .booster-option:not(.booster-theme) button"))[prices.indexOf(Math.max(...prices))].click();
 await page.waitForTimeout(300);
 const after = await credits();
 check(after < before, `acquisto booster scala i crediti (${before} → ${after})`);
 check(!/Nessun booster aperto/.test(await page.textContent("#booster-result")), "risultato booster mostrato");
+
+// Booster a tema: sceglie Verde dal menu e lo acquista.
+await page.selectOption("#theme-select", "G");
+const themeBefore = await credits();
+await page.click("#theme-buy");
+await page.waitForTimeout(300);
+check((await credits()) === themeBefore - 18 && (await page.textContent("#booster-result")).includes("Booster a tema: Verde"), "booster a tema Verde acquistato (-18 crediti)");
 
 const sellButtons = await page.$$("#collection-list .shop-sell:not([disabled])");
 if (sellButtons.length) {
