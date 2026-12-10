@@ -9,7 +9,7 @@ import { runDemoAiTurn } from "./engine/DemoAiRunner.js";
 import { createDemoAiStrategy } from "./engine/DemoAiStrategy.js";
 import { CampaignProgression } from "./campaign/CampaignProgression.js";
 import { OpponentLadder } from "./campaign/OpponentLadder.js";
-import { buildOpponentDeck, getOpponentAdvantage, describeOpponentAdvantage, getVictoryReward } from "./campaign/OpponentRegistry.js";
+import { getOpponentById, buildOpponentDeck, getOpponentAdvantage, describeOpponentAdvantage, getVictoryReward } from "./campaign/OpponentRegistry.js";
 import { CampaignShop } from "./campaign/CampaignShop.js";
 import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
 import { exportSaves, importSaves } from "./campaign/SaveBackup.js";
@@ -21,6 +21,9 @@ const shop = new CampaignShop({ cardDatabase: db });
 let matchRecorded = false;
 let lastEarned = 0;
 let selectedTheme = "R";
+// Sfida libera: si può affrontare qualsiasi avversario; il duello non assegna crediti, sblocchi né registro.
+let practiceMode = false, practiceOpponentId = null, duelIsPractice = false;
+try { practiceMode = localStorage.getItem("magic-alpha-practice") === "1"; } catch {}
 const ladder = new OpponentLadder();
 const HUMAN = "human";
 const AI = "opponent"; // id del giocatore automatico; nome, mazzo e stile vengono dal profilo scelto
@@ -63,7 +66,8 @@ function updateOpponentLabels() {
 function setupGame() {
   matchRecorded = false;
   lastOpponentAction = "";
-  duelOpponent = ladder.getSelected();
+  duelIsPractice = practiceMode;
+  duelOpponent = practiceMode ? (getOpponentById(practiceOpponentId) ?? ladder.getSelected()) : ladder.getSelected();
   state = new GameState({ players:[{id:HUMAN,name:"Tu"},{id:AI,name:duelOpponent.name}], activePlayerId:HUMAN });
   zones = new ZoneManager(state,db);
   mana = new ManaManager(state);
@@ -399,6 +403,8 @@ function render(){
   if(state.status!=="in_progress"&&!matchRecorded){
     matchRecorded=true;
     const playerWon=state.winnerId===HUMAN;
+    if(duelIsPractice){lastEarned=0;addLog(`Sfida libera: ${playerWon?"vittoria":"sconfitta"} senza crediti, sblocchi né registro.`);}
+    else{
     const repeat=ladder.isDefeated(duelOpponent.id);
     const result=campaign.recordMatch({playerWon,reward:getVictoryReward(duelOpponent,repeat)});
     addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria${repeat?" (ripetuta: metà ricompensa, minimo 10)":""}.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
@@ -407,6 +413,7 @@ function render(){
     if(playerWon){
       const progress=ladder.recordVictory(duelOpponent.id);
       if(progress.newlyUnlocked)addLog(`Scala: sbloccato ${progress.newlyUnlocked.name}.`);
+    }
     }
   }
   const profile=campaign.getProfile();
@@ -430,14 +437,17 @@ function render(){
 }
 function renderOpponentSelect(){
   const select=$("opponent-select");select.replaceChildren();
+  const practiceId=practiceOpponentId??ladder.getSelected().id;
   for(const entry of ladder.getEntries()){
     const option=document.createElement("option");
     option.value=entry.opponent.id;
     option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${describeOpponentAdvantage(entry.opponent)?` · ${describeOpponentAdvantage(entry.opponent)}`:""}${entry.defeated?" · sconfitto":""}${entry.record.wins+entry.record.losses?` · ${entry.record.wins}V-${entry.record.losses}S`:""}${entry.unlocked?"":" · bloccato"}`;
-    option.disabled=!entry.unlocked;option.selected=entry.selected;
+    if(practiceMode){option.textContent=`${entry.opponent.name} · ${entry.opponent.colorLabel}${describeOpponentAdvantage(entry.opponent)?` · ${describeOpponentAdvantage(entry.opponent)}`:""} · allenamento`;option.disabled=false;option.selected=entry.opponent.id===practiceId;}
+    else{option.disabled=!entry.unlocked;option.selected=entry.selected;}
     select.append(option);
   }
-  const next=ladder.getSelected();
+  $("practice-toggle").checked=practiceMode;
+  const next=practiceMode?(getOpponentById(practiceId)??ladder.getSelected()):ladder.getSelected();
   $("opponent-note").textContent=next.id!==duelOpponent.id?`Prossimo duello: ${next.name}`:"";
 }
 function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata",extra_card_drawn:"Pescata aggiuntiva",howling_mine_extra_draw:"Howling Mine: pescata aggiuntiva",black_vise_damage:"Black Vise: danno all’avversario",permanent_untap_skipped_by_meekstone:"Meekstone: creatura non STAPpata",combat_damage_resolved:"Danni da combattimento risolti",blockers_confirmed:"Bloccanti confermati",priority_window_opened:"Finestra di priorità aperta",priority_window_closed:"Finestra di priorità chiusa"};return names[event.type]??event.type;}
@@ -475,7 +485,14 @@ function startNewDuel() {
   setupGame();
 }
 $("restart-game").addEventListener("click",startNewDuel);
+$("practice-toggle").addEventListener("change",event=>{
+  practiceMode=event.target.checked;
+  try{localStorage.setItem("magic-alpha-practice",practiceMode?"1":"0");}catch{}
+  practiceOpponentId=practiceOpponentId??ladder.getSelected().id;
+  render();
+});
 $("opponent-select").addEventListener("change",event=>{
+  if(practiceMode){practiceOpponentId=event.target.value;render();return;}
   const result=ladder.select(event.target.value);
   if(!result.ok)addLog("Scala: questo avversario non è ancora disponibile.");
   render();

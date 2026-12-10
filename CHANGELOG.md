@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.61.0
+
+- **Sfida libera:** una casella sotto il menu dell'avversario permette di affrontare qualsiasi avversario, anche non sbloccato, per provare il mazzo. Il duello non assegna crediti, non sblocca nulla e non entra nel registro vittorie/sconfitte; la selezione della scala resta invariata. La scelta della modalità viene ricordata.
+
 ## 0.60.0
 
 - **Ultima azione dell'avversario:** una riga sotto la pila dice cosa ha fatto per ultimo (terra giocata, creatura lanciata, attacco, blocco…), con il nome della carta; il registro resta chiuso ma ora le righe sono in italiano.
