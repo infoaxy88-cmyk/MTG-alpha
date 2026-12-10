@@ -99,6 +99,26 @@ await page.waitForTimeout(1200);
 await page.waitForSelector("#shop-credits");
 check((await credits()) === creditsBefore, `importazione ripristina i crediti (${creditsBefore})`);
 
+// Ultima azione dell'avversario: avanzando le fasi tocca all'IA, e la riga compare.
+await page.click("#restart-game");
+await page.waitForTimeout(300);
+let lastAction = "";
+for (let i = 0; i < 40 && !lastAction; i += 1) {
+  const advance = await page.$("#legal-actions button:has-text('Avanza fase'), #legal-actions button:has-text('Passa'), #legal-actions button:has-text('Scarta una carta')");
+  if (!advance) break;
+  await advance.click();
+  await page.waitForTimeout(120);
+  lastAction = (await page.textContent("#last-action")).trim();
+}
+check(/^Ultima azione di /.test(lastAction), `riga «ultima azione» dell'avversario: ${lastAction || "(vuota)"}`);
+
+// Telefono: nessuno scorrimento orizzontale.
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(200);
+const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+check(overflow <= 1, `nessuno scorrimento orizzontale su telefono (eccesso ${overflow}px)`);
+await page.setViewportSize({ width: 1400, height: 1000 });
+
 await page.click("#restart-game");
 await page.waitForTimeout(300);
 check(errors.length === 0, `nessun errore in console${errors.length ? ": " + errors[0] : ""}`);

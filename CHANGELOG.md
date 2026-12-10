@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.60.0
+
+- **Ultima azione dell'avversario:** una riga sotto la pila dice cosa ha fatto per ultimo (terra giocata, creatura lanciata, attacco, blocco…), con il nome della carta; il registro resta chiuso ma ora le righe sono in italiano.
+- **Testi delle carte più leggibili:** nomi, tipi, costi, forza/costituzione e abilità sono più grandi (prima 7–10 px); su telefono le carte occupano metà riga.
+- **Riquadro dell'avversario più compatto:** i conteggi di mano e grimorio stanno nell'intestazione e il campo vuoto occupa meno spazio.
+- Lo smoke test controlla la riga dell'ultima azione e l'assenza di scorrimento orizzontale su telefono.
+
 ## 0.59.1
 
 Rifiniture dell'interfaccia dopo una verifica con screenshot su desktop e telefono:

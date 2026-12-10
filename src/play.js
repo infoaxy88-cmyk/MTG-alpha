@@ -62,6 +62,7 @@ function updateOpponentLabels() {
 }
 function setupGame() {
   matchRecorded = false;
+  lastOpponentAction = "";
   duelOpponent = ladder.getSelected();
   state = new GameState({ players:[{id:HUMAN,name:"Tu"},{id:AI,name:duelOpponent.name}], activePlayerId:HUMAN });
   zones = new ZoneManager(state,db);
@@ -89,6 +90,9 @@ function setupGame() {
 }
 let logLines=[];
 function addLog(line) { logLines.unshift(line); logLines=logLines.slice(0,80); }
+let lastOpponentAction = "";
+// Solo questi eventi diventano «ultima azione dell'avversario», con testo in italiano: gli altri restano nel registro.
+const LAST_ACTION_TEXT = { land_played:"ha giocato una terra", permanent_cast:"ha lanciato", spell_cast:"ha lanciato", attacker_declared:"attacca con", blocker_declared:"blocca con", spell_resolved:"magia risolta:", permanent_spell_resolved:"è entrato in campo:", creature_destroyed:"creatura distrutta:", activated_ability_resolved:"ha attivato un'abilità di", player_lost:"ha perso la partita" };
 function cardLabel(instance) { return db.getById(instance.cardId)?.name ?? instance.cardId; }
 const abilityLabels = {
   "First strike":"Attacco improvviso", Flying:"Volare", Trample:"Travolgere",
@@ -416,6 +420,7 @@ function render(){
   $("human-life").textContent=human.life;$("ai-life").textContent=ai.life;
   $("ai-hand-count").textContent=ai.zones.hand.length;$("ai-library-count").textContent=ai.zones.library.length;
   renderZone("human-battlefield",HUMAN,"battlefield");renderZone("ai-battlefield",AI,"battlefield");renderHand();renderMana();renderActions();
+  $("last-action").textContent=lastOpponentAction?`Ultima azione di ${duelOpponent.shortName}: ${lastOpponentAction}`:"";
   $("stack-indicator").textContent=describeStack(state,db,{humanId:HUMAN,opponentName:duelOpponent.shortName});
   $("game-status").textContent=state.status==="in_progress"?"Partita in corso":(state.winnerId===HUMAN?"Vittoria":"Sconfitta");
   $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${lastEarned} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):(state.turn.activePlayerId===HUMAN?"È il tuo turno.":`È il turno di ${duelOpponent.shortName}.`));
@@ -435,8 +440,9 @@ function renderOpponentSelect(){
   const next=ladder.getSelected();
   $("opponent-note").textContent=next.id!==duelOpponent.id?`Prossimo duello: ${next.name}`:"";
 }
-function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata",extra_card_drawn:"Pescata aggiuntiva",howling_mine_extra_draw:"Howling Mine: pescata aggiuntiva",black_vise_damage:"Black Vise: danno all’avversario",permanent_untap_skipped_by_meekstone:"Meekstone: creatura non STAPpata"};return names[event.type]??event.type;}
-function dispatch(playerId,action){const result=controller.dispatch(playerId,action);if(!result.ok){addLog(`Azione rifiutata: ${result.error?.message??"errore"}`);return false;}for(const event of result.events??[])addLog(`${playerId===HUMAN?"Tu":duelOpponent.shortName}: ${eventDescription(event)}`);return true;}
+function eventDescription(event){const names={land_played:"Terra giocata",fastbond_damage:"Fastbond: 1 danno per la terra aggiuntiva",mana_ability_resolved:"Abilità di mana attivata",basic_land_tapped_for_mana:"Terra TAP per mana",permanent_cast:"Permanente lanciato",permanent_entered_battlefield:"Permanente entrato sul campo",attacker_declared:"Attaccante dichiarato",blocker_declared:"Bloccante dichiarato",phase_changed:"Fase cambiata",turn_changed:"Nuovo turno",spell_resolved:"Magia risolta",priority_passed:"Priorità passata",stack_item_resolved:"Oggetto in pila risolto",player_lost:"Giocatore sconfitto",card_drawn:"Carta pescata",extra_card_drawn:"Pescata aggiuntiva",howling_mine_extra_draw:"Howling Mine: pescata aggiuntiva",black_vise_damage:"Black Vise: danno all’avversario",permanent_untap_skipped_by_meekstone:"Meekstone: creatura non STAPpata",combat_damage_resolved:"Danni da combattimento risolti",blockers_confirmed:"Bloccanti confermati",priority_window_opened:"Finestra di priorità aperta",priority_window_closed:"Finestra di priorità chiusa"};return names[event.type]??event.type;}
+function describeEvent(event){const base=eventDescription(event);const card=event.cardId?db.getById(event.cardId):null;return card?`${base} — ${card.name}`:base;}
+function dispatch(playerId,action){const result=controller.dispatch(playerId,action);if(!result.ok){addLog(`Azione rifiutata: ${result.error?.message??"errore"}`);return false;}for(const event of result.events??[]){const text=describeEvent(event);addLog(`${playerId===HUMAN?"Tu":duelOpponent.shortName}: ${text}`);if(playerId===AI&&LAST_ACTION_TEXT[event.type]){const cardId=event.cardId??state.cards[event.instanceId??event.blockerInstanceId]?.cardId;const card=cardId?db.getById(cardId):null;lastOpponentAction=`${LAST_ACTION_TEXT[event.type]}${card?` ${card.name}`:""}`;}}return true;}
 function performHumanAction(action){if(actionBusy||state.status!=="in_progress")return;actionBusy=true;const ok=dispatch(HUMAN,action);actionBusy=false;if(ok){render();runAi();}else render();}
 function runAi(){
   if(!state||state.status!=="in_progress"||actionBusy)return;
