@@ -102,4 +102,36 @@ describe("Combattimento base", () => {
     state.turn.phase = "declare_attackers";
     expect(controller.getLegalActions("p1").some(a => a.instanceId === bear.instanceId && a.type === "declare_attacker")).toBe(false);
   });
+
+  it("non permette di saltare il combattimento avanzando di fase durante la dichiarazione dei bloccanti", () => {
+    const { state, zones, controller } = setup();
+    const bear = zones.createInstance("bear", "p1", "battlefield");
+    bear.enteredBattlefieldTurn = 0;
+    state.turn.phase = "declare_attackers";
+    controller.dispatch("p1", { type: "declare_attacker", instanceId: bear.instanceId });
+    // Con un attaccante dichiarato, anche l'attaccante deve confermare invece di avanzare.
+    expect(controller.getLegalActions("p1").some(a => a.type === "advance_phase")).toBe(false);
+    expect(controller.dispatch("p1", { type: "advance_phase" }).ok).toBe(false);
+    controller.dispatch("p1", { type: "finish_attackers" });
+    controller.dispatch("p2", { type: "pass_priority" });
+    controller.dispatch("p1", { type: "pass_priority" });
+    expect(state.turn.phase).toBe("declare_blockers");
+    const types = controller.getLegalActions("p2").map(a => a.type);
+    expect(types).toContain("finish_blockers");
+    expect(types).not.toContain("advance_phase");
+    const rejected = controller.dispatch("p2", { type: "advance_phase" });
+    expect(rejected.ok).toBe(false);
+    expect(state.turn.phase).toBe("declare_blockers");
+    // Confermando senza bloccare il danno viene inflitto.
+    controller.dispatch("p2", { type: "finish_blockers" });
+    controller.dispatch("p1", { type: "pass_priority" });
+    controller.dispatch("p2", { type: "pass_priority" });
+    expect(state.getPlayer("p2").life).toBe(18);
+  });
+
+  it("senza attaccanti dichiarati si può ancora avanzare di fase (nessun attacco)", () => {
+    const { state, controller } = setup();
+    state.turn.phase = "declare_attackers";
+    expect(controller.getLegalActions("p1").some(a => a.type === "advance_phase")).toBe(true);
+  });
 });

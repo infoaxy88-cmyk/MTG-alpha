@@ -126,7 +126,8 @@ const abilityDescriptions = {
 function cardElement(instance, owner) {
   const def=db.getById(instance.cardId); const isLand=/\bLand\b/i.test(def?.type??"");
   const node=document.createElement("div");
-  node.className=`game-card ${owner===AI?"red":""} ${isLand?"land":""} ${instance.tapped?"tapped":""}`;
+  const attacking=state?.combat?.attackers?.includes(instance.instanceId);
+  node.className=`game-card ${owner===AI?"red":""} ${isLand?"land":""} ${instance.tapped?"tapped":""} ${attacking?"attacking":""}`;
   node.tabIndex=0;
   node.setAttribute("role","button");
   node.setAttribute("aria-label",`Visualizza carta ${def?.name??instance.cardId}`);
@@ -138,6 +139,10 @@ function cardElement(instance, owner) {
   const stats=document.createElement("div"); stats.className="card-stats";
   stats.textContent=/\bCreature\b/i.test(def?.type??"")?`${def.power??"?"}/${def.toughness??"?"}`:(def?.manaCost??"");
   node.append(name,type);
+  // Numero della carta (lo stesso che compare nei pulsanti «Blocca … #N»), in basso a sinistra.
+  const number=document.createElement("span"); number.className="card-number"; number.textContent=`#${String(instance.instanceId).replace(/^card-/,"")}`;
+  number.title="Numero della carta: lo stesso dei pulsanti di blocco"; node.append(number);
+  if(attacking){const tag=document.createElement("span");tag.className="attack-tag";tag.textContent="ATTACCA";node.append(tag);}
   const abilities=Array.isArray(def?.abilities)?def.abilities.filter(Boolean):[];
   if(abilities.length){
     const abilityList=document.createElement("div"); abilityList.className="card-abilities";

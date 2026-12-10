@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.62.0
+
+- **Combattimento (correzione):** se l'avversario attaccava e invece di dichiarare i bloccanti si premeva «Avanza fase», il combattimento veniva saltato e non si subiva alcun danno. Ora in quella fase si può solo bloccare o «Conferma bloccanti» (anche senza bloccare); lo stesso vale per l'attaccante, che deve «Confermare gli attaccanti» una volta dichiarati. Test nel motore.
+- **Numero delle carte:** ogni carta sul campo mostra il suo numero (#N) in basso a sinistra, e i pulsanti diventano «Blocca Hill Giant #23 con Grizzly Bears #31». Le creature che attaccano hanno un contorno rosso e l'etichetta ATTACCA.
+- **Vendita delle comuni a 1 credito.** Per evitare che aprire e rivendere un Booster Comuni fosse in guadagno (10 comuni = 10 crediti contro 6 di prezzo), il Booster Comuni passa da 6 a 11 crediti. Tutti gli altri booster restano in perdita anche rivendendo ogni carta.
+
 ## 0.61.0
 
 - **Sfida libera:** una casella sotto il menu dell'avversario permette di affrontare qualsiasi avversario, anche non sbloccato, per provare il mazzo. Il duello non assegna crediti, non sblocca nulla e non entra nel registro vittorie/sconfitte; la selezione della scala resta invariata. La scelta della modalità viene ricordata.

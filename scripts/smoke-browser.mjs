@@ -122,6 +122,7 @@ for (let i = 0; i < 40 && !lastAction; i += 1) {
   await page.waitForTimeout(120);
   lastAction = (await page.textContent("#last-action")).trim();
 }
+check((await page.$$eval(".game-card .card-number", n => n.length)) > 0, "le carte sul campo mostrano il numero (#N)");
 check(/^Ultima azione di /.test(lastAction), `riga «ultima azione» dell'avversario: ${lastAction || "(vuota)"}`);
 
 // Telefono: nessuno scorrimento orizzontale.

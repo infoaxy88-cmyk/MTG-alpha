@@ -5,7 +5,7 @@ Cinque tipi (`BOOSTER_TYPES` in `CampaignShop.js`); `buyBooster(campaign, tipo)`
 
 | Booster | Contenuto | Valore a prezzi singoli | Prezzo |
 |---------|-----------|------------------------:|-------:|
-| Comuni | 10 comuni | 30 | 6 |
+| Comuni | 10 comuni | 30 | 11 |
 | Non comuni | 5 non comuni | 30 | 9 |
 | Rare | 2 rare | 24 | 14 |
 | Misto | 1 rara, 3 non comuni, 6 comuni | 48 | 15 |
@@ -19,12 +19,12 @@ Logica dei prezzi: ogni booster di carte costa meno della somma delle sue carte 
 
 ## Vendita di carte
 - Dalla collezione, il pulsante **Vendi** cede una copia al negozio (`CampaignShop.sellCard`).
-- Prezzi (`SELL_PRICES`), volutamente bassi, circa un sesto del prezzo di acquisto: non comune 1 credito, rara 2.
-- **Non si vendono** i comuni, le terre base e le carte bandite.
+- Prezzi (`SELL_PRICES`), volutamente bassi, circa un sesto del prezzo di acquisto: comune 1 credito, non comune 1 credito, rara 2.
+- **Non si vendono** le terre base e le carte bandite. I comuni si vendono a 1 credito.
 - Le copie presenti nel mazzo non si possono vendere (`keep`): dopo una vendita il mazzo resta valido. Per vendere quelle copie bisogna prima toglierle dal mazzo.
 
 ### Perché la rivendita è così bassa
-Una rivendita generosa obbligherebbe ad alzare i prezzi dei booster per evitare di guadagnare comprandoli e rivendendoli. Con questi valori il massimo ricavabile da un booster (`getBoosterSellValue`) è 4 crediti per il Rare, 5 per il Non comuni e per il Misto, 0 per il Comuni, contro prezzi da 6 a 15: i booster possono restare economici. I comuni non si vendono proprio, perché i booster ne contengono tanti. Un test verifica che nessun booster renda più di quanto costa: se cambi `SELL_PRICES` o i prezzi, il test ti avvisa.
+Una rivendita generosa obbligherebbe ad alzare i prezzi dei booster per evitare di guadagnare comprandoli e rivendendoli. Con questi valori il massimo ricavabile da un booster (`getBoosterSellValue`) è 4 crediti per il Rare, 5 per il Non comuni, 10 per il Comuni e 11 per il Misto, contro prezzi da 5 a 18. Poiché i comuni si vendono a 1 credito, il Booster Comuni costa 11 crediti (prima 6): con 6 si guadagnavano 4 crediti aprendolo e rivendendo tutto. Un test verifica che nessun booster renda più di quanto costa: se cambi `SELL_PRICES` o i prezzi, il test ti avvisa.
 
 ## Offerte che si rinnovano
 - Le tre offerte cambiano **dopo ogni duello completato** (vittoria o sconfitta) oltre che dopo ogni acquisto.

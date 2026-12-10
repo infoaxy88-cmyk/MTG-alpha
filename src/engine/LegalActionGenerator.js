@@ -522,7 +522,8 @@ export class LegalActionGenerator {
         return (sirens && !/\bWall\b/i.test(this.#effective(inst)?.type ?? "")) || (inst.modifiers ?? []).some(m => m.mustAttack);
       });
       if (!forcedPending) actions.push({ id: "finish_attackers", type: "finish_attackers", playerId, label: "Conferma attaccanti" });
-      return actions;
+      // Con attaccanti già dichiarati non si può «saltare» il combattimento avanzando di fase: si conferma.
+      return this.state.combat.attackers.length ? actions.filter(a => a.type !== "advance_phase") : actions;
     }
     if (phase === "declare_blockers") {
       const opponent = player; // playerId is the defending player in this phase
@@ -548,7 +549,7 @@ export class LegalActionGenerator {
             attackerPower: getEffectiveStats(attacker, attackerDefinition, { state: this.state, cardDatabase: this.cardDatabase })?.power }) && !blocker.tapped && !usedBlockers.has(blockerId) && riverOk(attackerId, blockerId) && !(this.state.combat.blockers[attackerId] ?? []).includes?.(blockerId)) {
             actions.push({ id: `block:${attackerId}:${blockerId}`, type: "declare_blocker", playerId,
               attackerInstanceId: attackerId, blockerInstanceId: blockerId,
-              label: `Blocca ${attackerId} con ${definition.name}` });
+              label: `Blocca ${attackerDefinition?.name ?? "attaccante"} #${String(attackerId).replace(/^card-/, "")} con ${definition.name} #${String(blockerId).replace(/^card-/, "")}` });
           }
         }
       }
@@ -573,7 +574,8 @@ export class LegalActionGenerator {
       const blazePending = actions.some(a => a.type === "declare_blocker" && (this.state.cards[a.blockerInstanceId]?.modifiers ?? []).some(m => m.blocksAll));
       const lureStillPending = actions.some(a => a.type === "declare_blocker" && lured.has(a.attackerInstanceId));
       if (!lureStillPending && !blazePending) actions.push({ id: "finish_blockers", type: "finish_blockers", playerId, label: "Conferma bloccanti" });
-      return actions;
+      // «Avanza fase» qui saltava il combattimento: i bloccanti vanno confermati (anche senza bloccare) per risolvere i danni.
+      return actions.filter(a => a.type !== "advance_phase");
     }
     // Circle of Protection: select one opposing source of its printed color.
     for (const enchantmentId of this.#controlled(player.id)) {
