@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.59.1
+
+Rifiniture dell'interfaccia dopo una verifica con screenshot su desktop e telefono:
+- Telefono: il selettore dell'avversario e i pulsanti vanno a capo; la pagina non scorre più in orizzontale.
+- «È il turno di giocatore» diventa «È il tuo turno»; «1 azioni» diventa «1 azione».
+- Pulsante «Vai al negozio» nel riquadro Campagna; sui pulsanti di acquisto disabilitati il suggerimento dice quanti crediti mancano.
+- Menu del booster a tema con lo stesso stile degli altri e margine corretto sotto le offerte.
+
 ## 0.59.0
 
 - **Booster a tema:** scegli il colore (Bianco, Blu, Nero, Rosso, Verde) o «Artefatti e terre» da un menu e acquista un booster con tutte le carte di quel colore. I cinque colori hanno la stessa composizione del Misto (1 rara, 3 non comuni, 6 comuni) per 18 crediti; «Artefatti e terre» contiene 2 rare e 4 non comuni (non esistono comuni incolori) allo stesso prezzo. Mai terre base né carte bandite, e il valore di rivendita resta ben sotto il prezzo.

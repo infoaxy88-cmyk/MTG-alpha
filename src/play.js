@@ -226,7 +226,7 @@ function actionClass(action){if(["advance_phase","finish_attackers","finish_bloc
 function renderActions(){
   const target=$("legal-actions");target.replaceChildren();
   if(state.status!=="in_progress"){$("action-count").textContent="Partita conclusa";const p=document.createElement("p");p.className="empty";p.textContent=state.winnerId===HUMAN?"Hai vinto!":`${duelOpponent.name} ha vinto.`;target.append(p);return;}
-  const actions=controller.getLegalActions(HUMAN);$("action-count").textContent=`${actions.length} azioni`;
+  const actions=controller.getLegalActions(HUMAN);$("action-count").textContent=`${actions.length} ${actions.length===1?"azione":"azioni"}`;
   if(!actions.length){const p=document.createElement("p");p.className="empty";p.textContent="Nessuna azione disponibile in questo momento.";target.append(p);return;}
   for(const action of actions){const button=document.createElement("button");button.className=`action-button ${actionClass(action)}`;button.textContent=action.label??action.type;button.disabled=actionBusy;button.addEventListener("click",()=>performHumanAction(action));target.append(button);}
 }
@@ -305,7 +305,7 @@ function renderShop() {
     const meta = document.createElement("span"); meta.textContent = describeBooster(type);
     details.append(name, meta);
     const buy = document.createElement("button"); buy.type = "button"; buy.className = "shop-buy small"; buy.textContent = `${type.price} cr`; buy.disabled = profile.credits < type.price;
-    buy.title = `Acquista: ${type.name}`;
+    buy.title = profile.credits < type.price ? `Ti mancano ${type.price - profile.credits} crediti` : `Acquista: ${type.name}`;
     buy.addEventListener("click", () => {
       const result = shop.buyBooster(campaign, type.id);
       if (!result.ok) { addLog(`Negozio: crediti insufficienti per acquistare ${type.name}.`); render(); return; }
@@ -327,7 +327,7 @@ function renderShop() {
     const meta = document.createElement("span"); meta.textContent = `${describeBooster(theme)} · tutte del colore scelto`;
     details.append(name, select, meta);
     const buy = document.createElement("button"); buy.type = "button"; buy.id = "theme-buy"; buy.className = "shop-buy small"; buy.textContent = `${theme.price} cr`; buy.disabled = profile.credits < theme.price;
-    buy.title = `Acquista: Booster a tema ${theme.name}`;
+    buy.title = profile.credits < theme.price ? `Ti mancano ${theme.price - profile.credits} crediti` : `Acquista: Booster a tema ${theme.name}`;
     buy.addEventListener("click", () => {
       const result = shop.buyBooster(campaign, "theme", { theme: theme.id });
       if (!result.ok) { addLog("Negozio: crediti insufficienti per il booster a tema."); render(); return; }
@@ -347,6 +347,7 @@ function renderShop() {
     details.append(name, meta);
     makeCardPreviewInteractive(details, offer.card);
     const buy = document.createElement("button"); buy.className = "shop-buy small"; buy.textContent = `${offer.price} cr`; buy.disabled = profile.credits < offer.price;
+    buy.title = buy.disabled ? `Ti mancano ${offer.price - profile.credits} crediti` : `Acquista ${offer.card.name}`;
     buy.addEventListener("click", () => {
       const result = shop.buySingle(offer.id, campaign);
       if (!result.ok) { addLog("Negozio: crediti insufficienti o offerta non più disponibile."); render(); return; }
@@ -417,7 +418,7 @@ function render(){
   renderZone("human-battlefield",HUMAN,"battlefield");renderZone("ai-battlefield",AI,"battlefield");renderHand();renderMana();renderActions();
   $("stack-indicator").textContent=describeStack(state,db,{humanId:HUMAN,opponentName:duelOpponent.shortName});
   $("game-status").textContent=state.status==="in_progress"?"Partita in corso":(state.winnerId===HUMAN?"Vittoria":"Sconfitta");
-  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${lastEarned} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":duelOpponent.shortName}.`);
+  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${lastEarned} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):(state.turn.activePlayerId===HUMAN?"È il tuo turno.":`È il turno di ${duelOpponent.shortName}.`));
   const log=$("game-log");log.replaceChildren();for(const line of logLines){const li=document.createElement("li");li.textContent=line;log.append(li);}
   renderOpponentSelect();
   renderShop();
