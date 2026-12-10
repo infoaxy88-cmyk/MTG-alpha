@@ -118,3 +118,30 @@
 .booster-theme select{font:600 12px Manrope,sans-serif;background:#19241d;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:5px 8px;margin:4px 0;max-width:100%}
 html{scroll-behavior:smooth}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* Riquadro avversario compatto: i conteggi stanno nell'intestazione e la riga vuota occupa poco. */
+.opponent-hidden{margin:0;text-align:right;white-space:nowrap}
+.player-heading>div:first-child{min-width:0}
+.opponent-zone .card-row{min-height:48px}
+.opponent-zone .empty{padding:10px 0}
+.opponent-zone .zone-label{padding-top:8px}
+.last-action{font-size:11px;color:var(--muted);flex-basis:100%}
+.last-action:empty{display:none}
+.center-line{flex-wrap:wrap}
+
+/* Testi delle carte più leggibili (prima 7–10 px). */
+.game-card .card-name{font-size:12px}
+.game-card .card-type{font-size:10px}
+.game-card .card-stats,.hand-card .card-cost{font-size:12px}
+.ability-chip{font-size:9px;padding:2px 5px}
+.game-card{width:132px}
+.hand-card{width:148px}
+@media(max-width:680px){
+  .game-card{width:calc(50% - 6px);max-width:170px}
+  .hand-card{width:calc(50% - 6px);max-width:180px}
+  .game-card .card-name{font-size:13px}
+  .game-card .card-type{font-size:11px}
+  .ability-chip{font-size:10px;padding:3px 6px}
+  .opponent-hidden{white-space:normal}
+  .opponent-zone .player-heading{flex-wrap:wrap}
+}
