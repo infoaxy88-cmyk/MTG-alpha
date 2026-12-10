@@ -78,6 +78,19 @@ await page.selectOption("#opponent-select", "tide-archmage");
 await page.click("#restart-game");
 await page.waitForTimeout(300);
 check((await page.textContent("#opponent-name")).includes("Arcimago") && (await page.textContent("#ai-life")).trim() === "24", "duello avviato contro l'Arcimago con 24 PV");
+// Esporta/importa: scarica il salvataggio, azzera i crediti, reimporta e ritrova il valore.
+const [download] = await Promise.all([page.waitForEvent("download"), page.click("#save-export")]);
+const exportedPath = await download.path();
+const exported = JSON.parse(fs.readFileSync(exportedPath, "utf8"));
+check(exported.format === "magic-alpha-save" && Object.keys(exported.saves).length >= 3, `esportazione contiene i salvataggi (${Object.keys(exported.saves).length})`);
+const creditsBefore = JSON.parse(exported.saves["magic-alpha-campaign-v1"]).credits;
+await page.evaluate(() => { const k = "magic-alpha-campaign-v1"; const c = JSON.parse(localStorage.getItem(k)); c.credits = 0; localStorage.setItem(k, JSON.stringify(c)); });
+await page.setInputFiles("#save-import-file", exportedPath);
+await page.waitForLoadState("load");
+await page.waitForTimeout(1200);
+await page.waitForSelector("#shop-credits");
+check((await credits()) === creditsBefore, `importazione ripristina i crediti (${creditsBefore})`);
+
 await page.click("#restart-game");
 await page.waitForTimeout(300);
 check(errors.length === 0, `nessun errore in console${errors.length ? ": " + errors[0] : ""}`);

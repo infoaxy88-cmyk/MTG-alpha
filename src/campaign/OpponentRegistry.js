@@ -74,6 +74,14 @@ export const OPPONENTS = deepFreeze([
   }
 ]);
 
+/** Una vittoria ripetuta contro un avversario già sconfitto vale la metà (arrotondata per eccesso). */
+export const REPEAT_REWARD_FACTOR = 0.5;
+
+export function getVictoryReward(opponent, alreadyDefeated) {
+  if (!opponent || !Number.isSafeInteger(opponent.reward) || opponent.reward < 0) throw new TypeError("Profilo avversario non valido.");
+  return alreadyDefeated ? Math.ceil(opponent.reward * REPEAT_REWARD_FACTOR) : opponent.reward;
+}
+
 export const DEFAULT_LIFE = 20;
 export const DEFAULT_OPENING_HAND = 7;
 

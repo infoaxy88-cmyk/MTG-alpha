@@ -73,3 +73,9 @@ Il motore mantiene aperta la finestra di priorità dopo ogni risoluzione, come n
 
 ## Salvataggi
 `SaveMigration.readSave` legge i salvataggi versionati: li migra se la versione è più vecchia, e se sono più nuovi o illeggibili li copia in `<chiave>.backup` prima che il gioco li sovrascriva.
+
+## Ricompense ripetute e registro
+La prima vittoria contro un avversario paga `reward`; le successive ne pagano la metà (`getVictoryReward`, arrotondata per eccesso). Il menu mostra il registro vittorie/sconfitte (`2V-1S`). Il registro è nel salvataggio della scala (versione 2; la versione 1 viene migrata con registro vuoto).
+
+## Esporta e importa
+I pulsanti «Esporta salvataggio» e «Importa salvataggio» del riquadro Campagna scaricano/ricaricano un file con i quattro salvataggi (`SaveBackup.js`). L'importazione controlla tutto prima di scrivere e copia i dati sovrascritti in `<chiave>.backup`.

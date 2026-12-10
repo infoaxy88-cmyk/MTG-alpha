@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.58.0
+
+- Le vittorie ripetute contro un avversario già sconfitto valgono la metà (arrotondata per eccesso): il primo successo paga il premio pieno, così non si può far crescere l'economia ripetendo l'avversario più ricco.
+- Registro vittorie/sconfitte per avversario, mostrato nel menu (ad es. «2V-1S»). La scala passa alla versione 2 del salvataggio; i salvataggi precedenti vengono migrati senza perdere i progressi.
+- Esporta/importa il salvataggio (campagna, negozio, scala, mazzo) in un file JSON, con backup automatico dei dati sovrascritti e nessuna scrittura se il file non è valido.
+- Il testo del riquadro Campagna non parla più di «10 crediti» fissi.
+
 ## 0.57.0
 
 - Scala estesa a dieci avversari, con ricompense sempre crescenti (da 10 a 90 crediti): nuovi Arcimago delle Maree, Condottiero Orco, Guardiano Antico, Sommo Paladino e Signore dell'Abisso.

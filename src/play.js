@@ -9,15 +9,17 @@ import { runDemoAiTurn } from "./engine/DemoAiRunner.js";
 import { createDemoAiStrategy } from "./engine/DemoAiStrategy.js";
 import { CampaignProgression } from "./campaign/CampaignProgression.js";
 import { OpponentLadder } from "./campaign/OpponentLadder.js";
-import { buildOpponentDeck, getOpponentAdvantage, describeOpponentAdvantage } from "./campaign/OpponentRegistry.js";
+import { buildOpponentDeck, getOpponentAdvantage, describeOpponentAdvantage, getVictoryReward } from "./campaign/OpponentRegistry.js";
 import { CampaignShop } from "./campaign/CampaignShop.js";
 import { DeckBuilder, DECK_SIZE, isBasicLand } from "./campaign/DeckBuilder.js";
+import { exportSaves, importSaves } from "./campaign/SaveBackup.js";
 import { getAutoPassAction, describeStack, describePriority } from "./ui/PriorityHelpers.js";
 
 const db = new CardDatabase(cardData);
 const campaign = new CampaignProgression();
 const shop = new CampaignShop({ cardDatabase: db });
 let matchRecorded = false;
+let lastEarned = 0;
 const ladder = new OpponentLadder();
 const HUMAN = "human";
 const AI = "opponent"; // id del giocatore automatico; nome, mazzo e stile vengono dal profilo scelto
@@ -369,8 +371,11 @@ function render(){
   if(state.status!=="in_progress"&&!matchRecorded){
     matchRecorded=true;
     const playerWon=state.winnerId===HUMAN;
-    const result=campaign.recordMatch({playerWon,reward:duelOpponent.reward});
-    addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
+    const repeat=ladder.isDefeated(duelOpponent.id);
+    const result=campaign.recordMatch({playerWon,reward:getVictoryReward(duelOpponent,repeat)});
+    addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria${repeat?" (ripetuta: metà ricompensa)":""}.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
+    lastEarned=result.earnedCredits;
+    if(!playerWon)ladder.recordDefeat(duelOpponent.id);
     if(playerWon){
       const progress=ladder.recordVictory(duelOpponent.id);
       if(progress.newlyUnlocked)addLog(`Scala: sbloccato ${progress.newlyUnlocked.name}.`);
@@ -389,7 +394,7 @@ function render(){
   renderZone("human-battlefield",HUMAN,"battlefield");renderZone("ai-battlefield",AI,"battlefield");renderHand();renderMana();renderActions();
   $("stack-indicator").textContent=describeStack(state,db,{humanId:HUMAN,opponentName:duelOpponent.shortName});
   $("game-status").textContent=state.status==="in_progress"?"Partita in corso":(state.winnerId===HUMAN?"Vittoria":"Sconfitta");
-  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${duelOpponent.reward} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":duelOpponent.shortName}.`);
+  $("game-message").textContent=state.status!=="in_progress"?(state.winnerId===HUMAN?`Hai sconfitto ${duelOpponent.name}. Ricompensa: ${lastEarned} crediti.`:`${duelOpponent.name} ha vinto. I tuoi crediti sono conservati.`):(state.priority.open?describePriority(state,{humanId:HUMAN,opponentName:duelOpponent.shortName}):`È il turno di ${state.turn.activePlayerId===HUMAN?"giocatore":duelOpponent.shortName}.`);
   const log=$("game-log");log.replaceChildren();for(const line of logLines){const li=document.createElement("li");li.textContent=line;log.append(li);}
   renderOpponentSelect();
   renderShop();
@@ -399,7 +404,7 @@ function renderOpponentSelect(){
   for(const entry of ladder.getEntries()){
     const option=document.createElement("option");
     option.value=entry.opponent.id;
-    option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${describeOpponentAdvantage(entry.opponent)?` · ${describeOpponentAdvantage(entry.opponent)}`:""}${entry.defeated?" · sconfitto":""}${entry.unlocked?"":" · bloccato"}`;
+    option.textContent=`${entry.opponent.name} · ${entry.opponent.reward} cr${describeOpponentAdvantage(entry.opponent)?` · ${describeOpponentAdvantage(entry.opponent)}`:""}${entry.defeated?" · sconfitto":""}${entry.record.wins+entry.record.losses?` · ${entry.record.wins}V-${entry.record.losses}S`:""}${entry.unlocked?"":" · bloccato"}`;
     option.disabled=!entry.unlocked;option.selected=entry.selected;
     select.append(option);
   }
@@ -450,3 +455,24 @@ $("card-preview-close").addEventListener("click",closeCardPreview);
 $("card-preview-overlay").addEventListener("click",event=>{if(event.target.id==="card-preview-overlay")closeCardPreview();});
 document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!$("card-preview-overlay").hidden)closeCardPreview();});
 setupGame();
+
+// Esporta/importa i salvataggi (campagna, negozio, scala, mazzo) in un file JSON.
+(function setupSaveTools(){
+  const message=text=>{$("save-message").textContent=text;};
+  $("save-export").addEventListener("click",()=>{
+    try{
+      const blob=new Blob([exportSaves(localStorage)],{type:"application/json"});
+      const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download="magic-alpha-salvataggio.json";
+      document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      message("Salvataggio esportato.");
+    }catch{message("Impossibile esportare il salvataggio.");}
+  });
+  $("save-import").addEventListener("click",()=>$("save-import-file").click());
+  $("save-import-file").addEventListener("change",async event=>{
+    const file=event.target.files?.[0];event.target.value="";
+    if(!file)return;
+    const result=importSaves(localStorage,await file.text());
+    if(result.ok){message("Salvataggio importato: ricarico la pagina…");setTimeout(()=>location.reload(),600);}
+    else message(`Importazione non riuscita (${result.reason}). I tuoi dati non sono stati modificati.`);
+  });
+})();

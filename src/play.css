@@ -103,3 +103,6 @@
 .opponent-picker{display:grid;gap:3px;font:500 10px "DM Mono",monospace;letter-spacing:.1em;color:var(--muted)}
 .opponent-picker select{font:600 12px Manrope,sans-serif;background:#19241d;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .opponent-picker small{font:10px "DM Mono",monospace;letter-spacing:0;color:var(--gold);min-height:12px}
+
+.save-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.save-tools small{flex-basis:100%;color:var(--muted,#aab7a6)}
