@@ -56,3 +56,6 @@ jobs:
 
       - name: Browser smoke test
         run: node scripts/smoke-browser.mjs
+
+      - name: Browser playthrough (full games against every opponent)
+        run: node scripts/playthrough-browser.mjs 5

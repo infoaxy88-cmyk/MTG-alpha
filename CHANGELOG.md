@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.62.1
+
+- Nuovo test automatico `scripts/playthrough-browser.mjs`: un bot gioca partite intere nel browser cliccando i pulsanti come una persona, contro avversari diversi (sfida libera), e segnala partite bloccate, senza azioni disponibili o con errori in console. Gira in CI (5 partite). Nessuna modifica al gioco.
+
 ## 0.62.0
 
 - **Combattimento (correzione):** se l'avversario attaccava e invece di dichiarare i bloccanti si premeva «Avanza fase», il combattimento veniva saltato e non si subiva alcun danno. Ora in quella fase si può solo bloccare o «Conferma bloccanti» (anche senza bloccare); lo stesso vale per l'attaccante, che deve «Confermare gli attaccanti» una volta dichiarati. Test nel motore.
