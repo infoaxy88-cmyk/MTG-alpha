@@ -373,7 +373,7 @@ function render(){
     const playerWon=state.winnerId===HUMAN;
     const repeat=ladder.isDefeated(duelOpponent.id);
     const result=campaign.recordMatch({playerWon,reward:getVictoryReward(duelOpponent,repeat)});
-    addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria${repeat?" (ripetuta: metà ricompensa)":""}.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
+    addLog(result.earnedCredits?`Campagna: +${result.earnedCredits} crediti per la vittoria${repeat?" (ripetuta: metà ricompensa, minimo 10)":""}.`:"Campagna: nessun credito perso; la sconfitta non assegna ricompense.");
     lastEarned=result.earnedCredits;
     if(!playerWon)ladder.recordDefeat(duelOpponent.id);
     if(playerWon){
@@ -475,4 +475,13 @@ setupGame();
     if(result.ok){message("Salvataggio importato: ricarico la pagina…");setTimeout(()=>location.reload(),600);}
     else message(`Importazione non riuscita (${result.reason}). I tuoi dati non sono stati modificati.`);
   });
+})();
+
+// La guida "Come si gioca" è aperta solo alla prima visita.
+(function setupHowToPlay(){
+  const panel=$("how-to-play");
+  let seen=false;
+  try{seen=localStorage.getItem("magic-alpha-howto-seen")==="1";}catch{}
+  panel.open=!seen;
+  panel.addEventListener("toggle",()=>{if(!panel.open){try{localStorage.setItem("magic-alpha-howto-seen","1");}catch{}}});
 })();

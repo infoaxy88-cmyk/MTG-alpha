@@ -37,6 +37,7 @@ await page.waitForSelector("#opponent-select option", { state: "attached", timeo
 const options = await page.$$eval("#opponent-select option", o => o.map(x => x.textContent));
 check(options.length >= 2, `selettore avversari popolato (${options.length})`);
 check((await page.textContent("#legal-actions")).trim().length > 0, "azioni legali mostrate");
+check(await page.$eval("#how-to-play", d => d.open), "guida «Come si gioca» aperta alla prima visita");
 
 // Gli avversari non sbloccati sono disabilitati: nel profilo vergine ne è disponibile uno solo.
 const locked = await page.$$eval("#opponent-select option", o => o.filter(x => x.disabled).length);
