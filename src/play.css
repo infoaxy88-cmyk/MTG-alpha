@@ -149,3 +149,9 @@ html{scroll-behavior:smooth}
 .practice-toggle{display:flex;align-items:flex-start;gap:6px;margin-top:6px;font-size:11px;color:var(--muted)}
 .practice-toggle input{margin-top:2px}
 .practice-toggle label{letter-spacing:0;text-transform:none}
+
+/* Numero della carta in basso a sinistra, per collegarla ai pulsanti «Blocca … #N». */
+.card-number{position:absolute;left:7px;bottom:6px;font:600 11px "DM Mono",monospace;color:#f1d58a;background:#0007;border-radius:4px;padding:1px 5px;pointer-events:none}
+.game-card.attacking{outline:2px solid var(--red);box-shadow:0 0 14px #d78c7566}
+.attack-tag{position:absolute;right:7px;top:-8px;font:700 9px "DM Mono",monospace;letter-spacing:.08em;background:var(--red);color:#2b1510;border-radius:4px;padding:1px 5px;pointer-events:none}
+.game-card{padding-bottom:26px}

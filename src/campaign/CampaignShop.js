@@ -12,7 +12,7 @@ export const SHOP_PRICES = Object.freeze({ common: 3, uncommon: 6, rare: 12 });
  * solo dieci) e ogni terra ha la stessa probabilità.
  */
 export const BOOSTER_TYPES = Object.freeze({
-  common: Object.freeze({ id: "common", name: "Booster Comuni", price: 6, slots: Object.freeze({ common: 10 }) }),
+  common: Object.freeze({ id: "common", name: "Booster Comuni", price: 11, slots: Object.freeze({ common: 10 }) }),
   uncommon: Object.freeze({ id: "uncommon", name: "Booster Non comuni", price: 9, slots: Object.freeze({ uncommon: 5 }) }),
   rare: Object.freeze({ id: "rare", name: "Booster Rare", price: 14, slots: Object.freeze({ rare: 2 }) }),
   mix: Object.freeze({ id: "mix", name: "Booster Misto", price: 15, slots: Object.freeze({ rare: 1, uncommon: 3, common: 6 }) }),
@@ -47,7 +47,7 @@ function matchesTheme(card, theme) {
  * booster solo per rivenderli. Con questi valori nessun booster rende più di 5 crediti, contro un
  * prezzo di almeno 6 (vedi `getBoosterSellValue`).
  */
-export const SELL_PRICES = Object.freeze({ uncommon: 1, rare: 2 });
+export const SELL_PRICES = Object.freeze({ common: 1, uncommon: 1, rare: 2 });
 
 /** Il massimo che si può ricavare rivendendo tutte le carte di un booster, nel caso migliore. */
 export function getBoosterSellValue(type) {

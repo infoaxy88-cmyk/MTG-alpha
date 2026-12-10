@@ -52,11 +52,13 @@ describe("CampaignProgression.addCredits", () => {
 });
 
 describe("CampaignShop — sell prices", () => {
-  it("sells uncommons and rares for a small fraction of what they cost", () => {
+  it("sells commons, uncommons and rares for at most a third of what they cost", () => {
+    expect(Object.keys(SELL_PRICES).sort()).toEqual(["common", "rare", "uncommon"]);
     for (const rarity of Object.keys(SELL_PRICES)) {
       expect(SELL_PRICES[rarity]).toBeGreaterThan(0);
-      expect(SELL_PRICES[rarity] * 4).toBeLessThanOrEqual(SHOP_PRICES[rarity]);
+      expect(SELL_PRICES[rarity] * 3).toBeLessThanOrEqual(SHOP_PRICES[rarity]);
     }
+    expect(SELL_PRICES.common).toBe(1);
   });
 
   it("makes it impossible to profit by selling the contents of any booster", () => {
@@ -65,13 +67,18 @@ describe("CampaignShop — sell prices", () => {
     }
   });
 
-  it("never buys commons back, so common-heavy boosters cannot be farmed", () => {
-    expect(SELL_PRICES.common).toBeUndefined();
+  it("keeps the most common-heavy boosters unprofitable even though commons sell for 1", () => {
+    expect(getBoosterSellValue(BOOSTER_TYPES.common)).toBe(10);
+    expect(BOOSTER_TYPES.common.price).toBeGreaterThan(getBoosterSellValue(BOOSTER_TYPES.common));
+    // Anche aprendo e rivendendo tutto, ogni booster costa più di quanto rende.
+    for (const type of [...Object.values(BOOSTER_TYPES), ...Object.values(THEMES)]) {
+      expect(getBoosterSellValue(type)).toBeLessThan(type.price);
+    }
   });
 
-  it("does not buy commons, basic lands or banned cards", () => {
+  it("buys commons for 1 credit but not basic lands or banned cards", () => {
     const { shop } = setup();
-    expect(shop.getSellPrice(common)).toBeNull();
+    expect(shop.getSellPrice(common)).toBe(1);
     expect(shop.getSellPrice(basicLand)).toBeNull();
     expect(shop.getSellPrice(null)).toBeNull();
     const banned = db.getAll().find(isBannedCard);
@@ -100,11 +107,17 @@ describe("CampaignShop — sellCard", () => {
     expect(campaign.getProfile().credits).toBe(SELL_PRICES.uncommon);
   });
 
+  it("sells a common for 1 credit, one copy at a time", () => {
+    const { shop, campaign } = setup({ inventory: { [common.id]: 2 } });
+    expect(shop.sellCard(common.id, campaign)).toMatchObject({ ok: true, price: 1, credits: 1, remaining: 1 });
+    expect(shop.sellCard(common.id, campaign, { keep: 1 })).toMatchObject({ ok: false, reason: "reserved" });
+    expect(campaign.getProfile().credits).toBe(1);
+  });
+
   it("refuses cards that are not owned, not sellable or banned, without touching credits", () => {
     const { shop, campaign } = setup({ inventory: { [common.id]: 2, [basicLand.id]: 5 } });
     expect(shop.sellCard(rare.id, campaign)).toMatchObject({ ok: false, reason: "not_owned" });
     expect(shop.sellCard("LEA-XXX", campaign)).toMatchObject({ ok: false, reason: "not_owned" });
-    expect(shop.sellCard(common.id, campaign)).toMatchObject({ ok: false, reason: "not_sellable" });
     expect(shop.sellCard(basicLand.id, campaign)).toMatchObject({ ok: false, reason: "not_sellable" });
     expect(campaign.getProfile().credits).toBe(0);
     expect(shop.getCollectionSize()).toBe(7);
