@@ -8,14 +8,17 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 
 const root = path.resolve(new URL("..", import.meta.url).pathname);
-const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 let server, base = process.argv[2];
 if (!base) {
   server = http.createServer((req, res) => {
-    const file = path.join(root, decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html"));
+    const rel = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html");
+    // Come Vite: i file della cartella public/ si servono dalla radice (manifest, icone, service worker).
+    let file = path.join(root, rel);
+    if (!fs.existsSync(file)) file = path.join(root, "public", rel);
     if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
     // Vite trasforma "import x from './a.json'" in un modulo JS: lo stesso fa questo server per le richieste di tipo script.
-    if (file.endsWith(".json") && req.headers["sec-fetch-dest"] === "script") {
+    if (file.endsWith(".json") && (req.headers["sec-fetch-dest"] === "script" || rel.startsWith("/src/"))) {
       res.writeHead(200, { "content-type": "text/javascript" });
       return res.end(`export default ${fs.readFileSync(file, "utf8")};`);
     }
@@ -124,6 +127,98 @@ for (let i = 0; i < 40 && !lastAction; i += 1) {
 }
 check((await page.$$eval(".game-card .card-number", n => n.length)) > 0, "le carte sul campo mostrano il numero (#N)");
 check(/^Ultima azione di /.test(lastAction), `riga «ultima azione» dell'avversario: ${lastAction || "(vuota)"}`);
+
+// Mano: le carte giocabili sono evidenziate nella fase principale (la mano iniziale contiene quasi sempre una terra).
+const toMain = async () => { for (let i = 0; i < 8 && (await page.textContent("#phase-name")).trim() !== "Fase principale"; i += 1) { await page.click("#legal-actions button:has-text('Avanza fase')"); await page.waitForTimeout(120); } };
+for (let i = 0; i < 6; i += 1) { await page.click("#restart-game"); await page.waitForTimeout(200); await toMain(); if (await page.$(".hand-card.status-playable")) break; }
+check(Boolean(await page.$(".hand-card.status-playable")) && await page.$eval("#hand-legend", el => !el.hidden), "carte giocabili evidenziate in mano con legenda");
+check(Boolean(await page.$(".hand-card.status-blocked")), "le altre carte in mano sono segnate come non giocabili");
+const landButton = await page.$("#legal-actions button:has-text('Gioca')");
+if (landButton) { await landButton.click(); await page.waitForTimeout(150); }
+const tappable = await page.$("#human-battlefield .game-card.can-tap");
+if (tappable) {
+  await tappable.click();
+  await page.waitForTimeout(150);
+  check((await page.$$eval("#human-mana .mana-token", t => t.length)) >= 1, "clic su una terra: produce mana");
+  check(Boolean(await page.$("#human-hand .hand-card.status-soon, #human-hand .hand-card.status-playable, #human-hand .hand-card.status-blocked")), "dopo il mana le carte della mano hanno uno stato");
+} else check(false, "nessuna terra cliccabile dopo averne giocata una");
+
+// Carte nuove: un booster segna le carte e la collezione le evidenzia finché non si guardano.
+await page.evaluate(() => { const k = "magic-alpha-campaign-v1"; const c = JSON.parse(localStorage.getItem(k) || "{}"); c.credits = 200; localStorage.setItem(k, JSON.stringify(c)); });
+await page.reload();
+await page.waitForSelector("#booster-list .booster-option:not(.booster-theme) button");
+await page.evaluate(() => localStorage.removeItem("magic-alpha-newcards-v1"));
+await page.reload();
+await page.waitForSelector("#booster-list .booster-option:not(.booster-theme) button");
+await (await page.$$("#booster-list .booster-option:not(.booster-theme) button"))[3].click(); // Booster Misto
+await page.waitForTimeout(300);
+const newInPack = await page.$$eval("#booster-result .pack-card .new-badge", n => n.length);
+check(newInPack > 0, `il booster segna le carte nuove (${newInPack})`);
+const newInCollection = await page.$$eval("#collection-list .collection-card.is-new", n => n.length);
+check(newInCollection > 0 && !(await page.$eval("#new-cards-count", el => el.hidden)), `la collezione evidenzia le carte nuove (${newInCollection}) e il contatore è visibile`);
+await page.click("#collection-list .collection-card.is-new strong");
+await page.waitForTimeout(150);
+await page.keyboard.press("Escape");
+check((await page.$$eval("#collection-list .collection-card.is-new", n => n.length)) === newInCollection - 1, "guardare una carta nuova toglie l'evidenziazione");
+// Carta singola: acquisto, messaggio e segnalazione.
+await page.evaluate(() => localStorage.removeItem("magic-alpha-newcards-v1"));
+await page.reload();
+await page.waitForSelector("#single-offers button");
+await (await page.$("#single-offers .shop-buy:not([disabled])")).click();
+await page.waitForTimeout(250);
+check(/^Acquistata: .+ — (NUOVA nella collezione|copia aggiuntiva)\./.test((await page.textContent("#single-result")).trim()) && (await page.$$eval("#collection-list .collection-card.is-new", n => n.length)) === 1, "acquisto di una carta singola: messaggio e carta evidenziata");
+await page.click("#collection-seen");
+check((await page.$$eval("#collection-list .collection-card.is-new", n => n.length)) === 0 && await page.$eval("#new-cards-count", el => el.hidden), "«Segna le nuove come viste» toglie tutte le evidenziazioni");
+
+// Collezione: completamento e filtri.
+check(/Completamento: \d+\/\d+ carte diverse \(\d+%\)/.test(await page.textContent("#collection-completion")), "completamento della collezione mostrato");
+const allCards = await page.$$eval("#collection-list .collection-card", n => n.length);
+await page.selectOption("#collection-type", "creature");
+const creatures = await page.$$eval("#collection-list .collection-card", n => n.length);
+check(creatures > 0 && creatures < allCards, `filtro per tipo: ${creatures}/${allCards}`);
+await page.selectOption("#collection-type", "");
+await page.fill("#collection-search", "zzzz-nessuna");
+check((await page.textContent("#collection-list")).includes("Nessuna carta corrisponde"), "ricerca senza risultati");
+await page.fill("#collection-search", "");
+await page.check("#collection-missing");
+const withMissing = await page.$$eval("#collection-list .collection-card", n => n.length);
+check(withMissing > allCards && (await page.$$eval("#collection-list .collection-card.missing", n => n.length)) > 0, `«mostra le mancanti» aggiunge carte (${allCards} → ${withMissing})`);
+await page.uncheck("#collection-missing");
+
+// Mazzi salvati e completamento.
+const deckSize = async () => (await page.textContent("#deck-size")).trim();
+await page.fill("#deck-slot-name", "Verde di prova");
+await page.click("#deck-slot-save");
+check((await page.$$eval("#deck-slot-select option", o => o.map(x => x.textContent))).some(t => t.includes("Verde di prova")), "mazzo salvato con nome");
+for (let i = 0; i < 12; i += 1) await page.click("#deck-list .deck-control.remove >> nth=0");
+check((await deckSize()) === "28/40", `rimosse 12 carte dal mazzo (${await deckSize()})`);
+await page.click("#deck-complete");
+check((await deckSize()) === "40/40", `«Completa il mazzo» porta a 40 (${await deckSize()})`);
+for (let i = 0; i < 12; i += 1) await page.click("#deck-list .deck-control.remove >> nth=0");
+await page.click("#deck-slot-load");
+check((await deckSize()) === "40/40", "caricando il mazzo salvato torna a 40 carte");
+await page.reload();
+await page.waitForSelector("#deck-slot-select option", { state: "attached" });
+check((await page.$$eval("#deck-slot-select option", o => o.length)) === 1 && (await deckSize()) === "40/40", "il mazzo salvato resta dopo il ricaricamento");
+await page.click("#deck-slot-delete");
+check((await page.textContent("#deck-slot-select")).includes("Nessun mazzo salvato"), "mazzo eliminato");
+
+// App installabile: manifest, icone e funzionamento offline con il service worker.
+const manifest = await page.evaluate(async () => { const link = document.querySelector("link[rel=manifest]"); if (!link) return null; const r = await fetch(link.href); return r.ok ? r.json() : null; });
+check(manifest?.display === "standalone" && manifest.icons?.length >= 2, "manifest dell'app valido");
+const iconStatus = await page.evaluate(async () => (await fetch("./icon-192.png")).status);
+check(iconStatus === 200, "icona dell'app raggiungibile");
+await page.goto(`${base}?sw=1`);
+await page.waitForSelector("#opponent-select option", { state: "attached" });
+await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+await page.waitForTimeout(1500);
+await page.context().setOffline(true);
+await page.reload();
+await page.waitForSelector("#opponent-select option", { state: "attached", timeout: 10000 });
+check((await page.$$eval("#opponent-select option", o => o.length)) >= 2 && (await page.textContent("#legal-actions")).trim().length > 0, "senza rete il gioco si carica e funziona (service worker)");
+await page.context().setOffline(false);
+await page.goto(base);
+await page.waitForSelector("#opponent-select option", { state: "attached" });
 
 // Telefono: nessuno scorrimento orizzontale.
 await page.setViewportSize({ width: 390, height: 844 });

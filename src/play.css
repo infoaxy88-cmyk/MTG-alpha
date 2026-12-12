@@ -155,3 +155,86 @@ html{scroll-behavior:smooth}
 .game-card.attacking{outline:2px solid var(--red);box-shadow:0 0 14px #d78c7566}
 .attack-tag{position:absolute;right:7px;top:-8px;font:700 9px "DM Mono",monospace;letter-spacing:.08em;background:var(--red);color:#2b1510;border-radius:4px;padding:1px 5px;pointer-events:none}
 .game-card{padding-bottom:26px}
+
+/* Carte giocabili in mano. */
+.hand-card.status-playable{outline:2px solid #91c78e;box-shadow:0 0 14px #91c78e66}
+.hand-card.status-soon{outline:2px dashed var(--gold)}
+.hand-card.status-blocked{opacity:.55;filter:saturate(.6)}
+.hand-legend{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 8px;font-size:11px;color:var(--muted)}
+.hand-legend[hidden]{display:none}
+.legend-dot{display:inline-block;width:11px;height:11px;border-radius:3px;border:2px solid transparent;margin-right:-6px}
+.legend-dot.playable{border-color:#91c78e}.legend-dot.soon{border-color:var(--gold);border-style:dashed}.legend-dot.blocked{background:#ffffff33}
+
+/* Selezione con un clic: attaccanti, bloccanti, terre. */
+.game-card.interactive{cursor:pointer}
+.game-card.can-attack{outline:2px dashed var(--gold)}
+.game-card.can-block{outline:2px dashed #91c78e}
+.game-card.can-tap{outline:1px dashed #91c78e88}
+.game-card.pick-attacker{outline:2px dashed var(--red)}
+.game-card.pick-attacker.selected{outline:3px solid var(--red);box-shadow:0 0 16px #d78c75aa}
+.game-card.cannot-block{opacity:.5}
+.card-info{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);width:22px;height:22px;padding:0;border-radius:50%;font:700 12px "DM Mono",monospace;line-height:1;background:#0009;border-color:#e4d29a88;color:#ffe7a8}
+.card-info:hover{background:#000c;transform:translateX(-50%)}
+.block-tag{position:absolute;right:7px;top:-8px;font:700 9px "DM Mono",monospace;letter-spacing:.06em;background:#91c78e;color:#10200f;border-radius:4px;padding:1px 5px;pointer-events:none}
+.combat-hint{font-size:12px;color:var(--gold);flex-basis:100%}
+.combat-hint:empty{display:none}
+
+/* Carte nuove nella collezione e nei booster. */
+.new-badge{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:4px;background:#e5c76b;color:#241d08;font:700 8px "DM Mono",monospace;letter-spacing:.06em;vertical-align:middle}
+.collection-card.is-new{border-color:#e5c76b;box-shadow:0 0 0 1px #e5c76b88,0 0 12px #e5c76b44}
+.collection-card.missing{opacity:.45}
+.new-count{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;background:#e5c76b;color:#241d08;font:700 10px "DM Mono",monospace}
+.new-count[hidden]{display:none}
+.pack-note{color:var(--muted)}
+.pack-list{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 0;padding:0;list-style:none}
+.pack-card{padding:3px 7px;border-radius:5px;border:1px solid #35463a;background:#1a281e;color:var(--text);font-size:10px}
+.pack-card.rarity-uncommon{border-color:#9db4c0}.pack-card.rarity-rare{border-color:#e5c76b}
+.pack-card.is-new{border-color:#e5c76b;box-shadow:0 0 8px #e5c76b55}
+.booster-result{max-height:220px}
+.single-result{margin-top:8px;color:#e5c76b}
+.single-result:empty{display:none}
+
+/* Collezione: completamento e filtri. */
+.collection-progress{margin-bottom:8px}
+.collection-progress .deck-progress-track{margin:2px 0 6px}
+.collection-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center}
+.collection-filters input[type=search],.collection-filters select{font:600 11px Manrope,sans-serif;background:#0e1711;color:var(--text);border:1px solid #455849;border-radius:6px;padding:6px 8px;min-width:0}
+.collection-filters input[type=search]{flex:1 1 160px}
+.collection-missing{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.collection-filters button[hidden]{display:none}
+.collection-list{max-height:360px}
+
+/* Mazzi salvati. */
+.deck-library{display:grid;gap:7px;margin:8px 0 4px;padding:9px;border:1px dashed #455849;border-radius:9px}
+.deck-library-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.deck-library label{font:500 10px "DM Mono",monospace;letter-spacing:.12em;color:var(--muted)}
+.deck-library select,.deck-library input[type=text]{font:600 12px Manrope,sans-serif;background:#0e1711;color:var(--text);border:1px solid #455849;border-radius:6px;padding:7px 9px;min-width:0;flex:1 1 160px}
+
+/* Barra delle azioni rapide: visibile solo su telefono/tablet. */
+.quick-bar{display:none}
+.hand-card,.game-card{touch-action:manipulation}
+button,select,summary{touch-action:manipulation}
+
+/* Touch: bersagli più grandi, niente effetti hover che restano "appiccicati". */
+@media(hover:none){
+  .game-card:hover,.game-card:focus-visible{transform:none;box-shadow:0 4px 12px #0005}
+  .game-card.tapped:hover,.game-card.tapped:focus-visible{transform:rotate(3deg)}
+  button:hover{transform:none}
+}
+@media(pointer:coarse),(max-width:680px){
+  button{min-height:44px}
+  .shop-buy.small{min-height:40px;min-width:72px}
+  .collection-card .shop-sell{min-height:38px;padding:8px 10px;font-size:11px}
+  .deck-control{width:42px;height:42px;font-size:20px}
+  .deck-entry{grid-template-columns:minmax(0,1fr) auto 44px}.deck-entry.available{grid-template-columns:minmax(0,1fr) 44px}
+  .action-button{min-height:46px;font-size:13px;flex:1 1 calc(50% - 8px)}
+  select,input[type=search],input[type=text]{font-size:16px;min-height:42px}
+  .practice-toggle input,.collection-missing input{width:20px;height:20px}
+  .practice-toggle{font-size:12px}
+  .card-info{width:30px;height:30px;font-size:14px;min-height:0}
+  .card-number{font-size:12px}
+  .shop-link{padding:8px 0;font-size:13px}
+  .quick-bar:not([hidden]){display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#101813f2;border-top:1px solid var(--line);backdrop-filter:blur(10px)}
+  .quick-bar .action-button{flex:1 1 0;min-height:48px;font-size:14px}
+  body{padding-bottom:72px}
+}
