@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.63.0
+
+- **Carte giocabili in mano:** nella tua fase principale le carte che puoi giocare adesso hanno il bordo verde, quelle che potresti giocare dopo aver toccato le terre il bordo dorato tratteggiato, le altre sono attenuate; passando il mouse (o tenendo premuto) si legge il motivo («Mana insufficiente», «Hai già giocato una terra»…). Una legenda compare sopra la mano.
+- **Attacchi e blocchi con un clic:** le creature che possono attaccare hanno il bordo dorato e basta cliccarle; per bloccare si clicca l'attaccante avversario (bordo rosso) e poi la propria creatura (bordo verde), oppure direttamente la propria se c'è un solo attaccante. Anche le terre (e le creature con una sola abilità di mana) si toccano con un clic nella tua fase principale. Un pulsante «i» sulle carte cliccabili apre l'anteprima. I pulsanti di sempre restano.
+- **Mazzi salvati:** fino a 10 mazzi con nome (salva, carica, elimina); caricando un mazzo con carte vendute nel frattempo, quelle mancanti vengono saltate e l'avviso dice quante. «Completa il mazzo» aggiunge carte possedute fino a 40 (colori dominanti, creature e costi bassi, circa 17 terre). Entrambi sono compresi nell'esportazione del salvataggio.
+- **Collezione:** percentuale di completamento (carte diverse possedute su collezionabili, con il dettaglio per rarità), filtri per nome, colore, tipo, rarità e costo, e «Mostra anche le mancanti».
+- **Carte nuove evidenziate:** dopo un booster le carte compaiono come etichette con «NUOVA» sulle carte mai possedute; nella collezione le carte appena acquistate (anche singole) hanno bordo e badge dorati («NUOVA» oppure «+N» per le copie), vengono mostrate per prime, e un contatore accanto a «Vai al negozio». Si tolgono guardando la carta o con «Segna le nuove come viste».
+- **App installabile e offline:** manifest, icone e service worker; dopo la prima visita il gioco si apre anche senza rete e, dove il browser lo consente, compare «Installa l'app».
+- **Telefono:** pulsanti, menu e caselle più grandi, nessun effetto hover «appiccicato», e una barra fissa in basso con le azioni di fase (Avanza fase, Passa, Conferma attaccanti/bloccanti) così non serve scorrere fino ai comandi.
+- **Test:** il bot di prova ora attacca e blocca con criterio, usa le abilità, clicca le carte e può giocare con mazzi casuali di 40 carte (`--random-decks`, con seme ripetibile `--seed=N`). Lo smoke test copre le funzioni nuove, anche il funzionamento offline.
+
 ## 0.62.1
 
 - Nuovo test automatico `scripts/playthrough-browser.mjs`: un bot gioca partite intere nel browser cliccando i pulsanti come una persona, contro avversari diversi (sfida libera), e segnala partite bloccate, senza azioni disponibili o con errori in console. Gira in CI (5 partite). Nessuna modifica al gioco.

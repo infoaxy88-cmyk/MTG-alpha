@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#101813" />
+  <meta name="description" content="Magic Alpha: duelli contro avversari di forza crescente, negozio, collezione e costruzione del mazzo." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <title>Magic Alpha — Duello</title>
   <link rel="stylesheet" href="./src/play.css" />
 </head>
@@ -20,12 +24,13 @@
         <div class="opponent-hidden"><span id="ai-hand-count">7</span> carte in mano <span>·</span> <span id="ai-library-count">33</span> nel grimorio</div></div>
       <div class="zone-row"><div class="zone-label">CAMPO DI BATTAGLIA</div><div id="ai-battlefield" class="card-row"><span class="empty">Nessun permanente</span></div></div>
     </section>
-    <section class="center-line"><span id="stack-indicator">Pila vuota</span><span id="game-message">La partita è pronta. Gioca una terra per iniziare.</span><span id="last-action" class="last-action" aria-live="polite"></span></section>
+    <section class="center-line"><span id="stack-indicator">Pila vuota</span><span id="game-message">La partita è pronta. Gioca una terra per iniziare.</span><span id="last-action" class="last-action" aria-live="polite"></span><span id="combat-hint" class="combat-hint" aria-live="polite"></span></section>
     <section class="player-zone">
       <div class="player-heading"><div><span class="avatar hero">U</span><div><h2>Il tuo grimorio</h2><p>Verde · Giocatore</p></div></div></div>
       <div class="zone-row"><div class="zone-label">CAMPO DI BATTAGLIA</div><div id="human-battlefield" class="card-row"><span class="empty">Gioca le tue prime carte</span></div></div>
       <div class="mana-row"><span class="zone-label">RISERVA DI MANA</span><div id="human-mana" class="mana-pool">Nessun mana</div><span id="land-count" class="muted"></span><span class="mana-help">Una Foresta produce {G}; {1}{G} richiede 2 mana totali.</span></div>
       <div class="hand-heading"><div class="zone-label">LA TUA MANO</div><span id="hand-count" class="muted"></span></div>
+      <p class="hand-legend" id="hand-legend" hidden><span class="legend-dot playable"></span> giocabile ora <span class="legend-dot soon"></span> dopo aver toccato le terre <span class="legend-dot blocked"></span> non giocabile</p>
       <div id="human-hand" class="hand-row"><span class="empty">La mano apparirà qui</span></div>
     </section>
     <section class="controls-panel">
@@ -53,11 +58,22 @@
         <section class="shop-section">
           <div class="shop-section-heading"><h3>Carte in offerta</h3><span class="shop-price">3–12 crediti</span></div>
           <div id="single-offers" class="single-offers"></div>
+          <p id="single-result" class="single-result" aria-live="polite"></p>
           <p class="shop-footnote">Le offerte si rinnovano dopo ogni duello e quando acquisti una carta; le carte che possiedi già escono meno spesso. Salvate nel browser.</p>
         </section>
       </div>
       <section class="collection-section">
         <div class="shop-section-heading"><h3>La tua collezione</h3><span id="collection-count" class="shop-price">0 carte</span></div>
+        <div class="collection-progress"><div class="deck-progress-track"><div id="collection-progress-fill" class="deck-progress-fill"></div></div><p id="collection-completion" class="shop-footnote"></p></div>
+        <div class="collection-filters" role="search" aria-label="Filtri della collezione">
+          <input id="collection-search" type="search" placeholder="Cerca nella collezione…" autocomplete="off" aria-label="Cerca nella collezione"/>
+          <select id="collection-color" aria-label="Colore"></select>
+          <select id="collection-type" aria-label="Tipo"></select>
+          <select id="collection-rarity" aria-label="Rarità"></select>
+          <select id="collection-cost" aria-label="Costo di mana"></select>
+          <label class="collection-missing"><input type="checkbox" id="collection-missing"> Mostra anche le mancanti</label>
+          <button id="collection-seen" class="quiet" type="button" hidden>Segna le nuove come viste</button>
+        </div>
         <div id="collection-list" class="collection-list"><span class="empty">Non possiedi ancora carte aggiuntive.</span></div>
       </section>
       <section id="deck-editor" class="deck-editor" aria-label="Costruzione del mazzo">
@@ -65,6 +81,10 @@
         <div class="deck-progress-track"><div id="deck-progress" class="deck-progress-fill"></div></div>
         <p id="deck-validation" class="deck-validation valid">Mazzo valido: pronto per il prossimo duello.</p>
         <p id="deck-feedback" class="deck-feedback" aria-live="polite">Le modifiche saranno utilizzate dal prossimo duello.</p>
+        <div class="deck-library" aria-label="Mazzi salvati">
+          <div class="deck-library-row"><label for="deck-slot-select">MAZZI SALVATI</label><select id="deck-slot-select"></select><button id="deck-slot-load" type="button" class="quiet">Carica</button><button id="deck-slot-delete" type="button" class="quiet">Elimina</button></div>
+          <div class="deck-library-row"><input id="deck-slot-name" type="text" maxlength="30" placeholder="Nome del mazzo" autocomplete="off" aria-label="Nome del mazzo"/><button id="deck-slot-save" type="button" class="quiet">Salva il mazzo attuale</button><button id="deck-complete" type="button">Completa il mazzo</button></div>
+        </div>
         <div class="deck-builder-grid">
           <section class="deck-builder-column"><div class="shop-section-heading"><h4>Mazzo attuale</h4><span class="shop-price">40 carte richieste</span></div><div id="deck-list" class="deck-list"></div></section>
           <section class="deck-builder-column"><div class="shop-section-heading"><h4>Carte possedute</h4><span class="shop-price">Aggiungi al mazzo</span></div><input id="deck-search" class="deck-search" type="search" placeholder="Cerca per nome o tipo…" autocomplete="off"/><div id="deck-collection" class="deck-list deck-available-list"></div></section>
@@ -82,14 +102,14 @@
         <section class="campaign-summary" aria-label="Progressi campagna">
           <h2>CAMPAGNA</h2>
           <div class="campaign-credits"><span>Crediti disponibili</span><strong id="campaign-credits">0</strong></div>
-          <a class="shop-link" href="#shop-panel">Vai al negozio ↓</a>
+          <a class="shop-link" href="#shop-panel">Vai al negozio ↓ <span id="new-cards-count" class="new-count" hidden></span></a>
           <div class="campaign-stats">
             <div><strong id="campaign-wins">0</strong><span>Vittorie</span></div>
             <div><strong id="campaign-losses">0</strong><span>Sconfitte</span></div>
             <div><strong id="campaign-matches">0</strong><span>Duelli</span></div>
           </div>
           <p>Ogni avversario ha il suo premio (indicato nel menu); battere di nuovo un avversario già sconfitto vale la metà (minimo 10). Le sconfitte non sottraggono crediti.</p>
-          <div class="save-tools"><button id="save-export" class="quiet" type="button">Esporta salvataggio</button><button id="save-import" class="quiet" type="button">Importa salvataggio</button><input id="save-import-file" type="file" accept="application/json,.json" hidden><small id="save-message" aria-live="polite"></small></div>
+          <div class="save-tools"><button id="save-export" class="quiet" type="button">Esporta salvataggio</button><button id="save-import" class="quiet" type="button">Importa salvataggio</button><input id="save-import-file" type="file" accept="application/json,.json" hidden><button id="install-app" class="quiet" type="button" hidden>Installa l'app</button><small id="save-message" aria-live="polite"></small></div>
         </section>
         <section class="life-summary" aria-label="Punti vita">
           <h2>PUNTI VITA</h2>
@@ -114,6 +134,7 @@
       <p class="card-preview-hint">Premi ESC o clicca fuori dal riquadro per chiudere.</p>
     </section>
   </div>
+  <nav id="quick-bar" class="quick-bar" aria-label="Azioni rapide" hidden></nav>
   <script type="module" src="./src/play.js"></script>
 </body>
 </html>

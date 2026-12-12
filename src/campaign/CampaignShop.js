@@ -161,6 +161,11 @@ export class CampaignShop {
       .sort((a, b) => a.card.name.localeCompare(b.card.name, "it"));
   }
 
+  /** Carte che si possono collezionare (booster e offerte): terre base e carte bandite escluse. */
+  getCollectibleCards() {
+    return this.cards.filter(card => SHOP_PRICES[card.rarity] && !isBasicLand(card));
+  }
+
   getCollectionSize() { return Object.values(this.inventory).reduce((sum, count) => sum + count, 0); }
 
   ensureStarterInventory(cardIds) {

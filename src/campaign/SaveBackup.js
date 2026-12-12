@@ -1,6 +1,7 @@
 /** Esportazione e importazione di tutti i salvataggi del gioco in un unico file JSON. */
 export const SAVE_KEYS = Object.freeze([
-  "magic-alpha-campaign-v1", "magic-alpha-shop-v1", "magic-alpha-opponents-v1", "magic-alpha-deck-v1"
+  "magic-alpha-campaign-v1", "magic-alpha-shop-v1", "magic-alpha-opponents-v1", "magic-alpha-deck-v1",
+  "magic-alpha-decklib-v1", "magic-alpha-newcards-v1"
 ]);
 const FORMAT = "magic-alpha-save";
 

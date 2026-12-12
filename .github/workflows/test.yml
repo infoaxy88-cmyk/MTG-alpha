@@ -58,4 +58,7 @@ jobs:
         run: node scripts/smoke-browser.mjs
 
       - name: Browser playthrough (full games against every opponent)
-        run: node scripts/playthrough-browser.mjs 5
+        run: node scripts/playthrough-browser.mjs 4 --seed=1
+
+      - name: Browser playthrough with random decks (spells, auras, abilities)
+        run: node scripts/playthrough-browser.mjs 4 --random-decks --seed=1

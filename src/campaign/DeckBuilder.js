@@ -1,5 +1,6 @@
 import { readSave } from "./SaveMigration.js";
 import { isBannedCard } from "../cards/BannedCards.js";
+import { completeDeck } from "./DeckAutoComplete.js";
 export const DECK_SIZE = 40;
 export const MAX_NON_BASIC_COPIES = 4;
 
@@ -93,6 +94,37 @@ export class DeckBuilder {
     this.deck = [...cards];
     this.#save();
     return { ok: true, validation: this.getValidation() };
+  }
+
+  /**
+   * Carica un mazzo salvato anche se nel frattempo hai venduto alcune carte: tiene solo quelle ancora
+   * valide (possedute, al massimo quattro copie, mazzo non oltre 40) e dice quante ne ha scartate.
+   */
+  loadSaved(cards) {
+    if (!Array.isArray(cards)) return { ok: false, reason: "invalid_deck" };
+    const kept = [];
+    const counts = new Map();
+    for (const id of cards) {
+      const card = this.db.getById(id);
+      if (!card || isBannedCard(card) || kept.length >= DECK_SIZE) continue;
+      const count = counts.get(id) ?? 0;
+      if (count >= this.#ownedCount(id) || (!isBasicLand(card) && count >= MAX_NON_BASIC_COPIES)) continue;
+      counts.set(id, count + 1);
+      kept.push(id);
+    }
+    this.deck = kept;
+    this.#save();
+    return { ok: true, dropped: cards.length - kept.length, validation: this.getValidation() };
+  }
+
+  /** Aggiunge carte possedute fino a 40 (vedi DeckAutoComplete). */
+  complete() {
+    const before = this.deck.length;
+    const next = completeDeck({ deck: this.deck, inventory: this.shop.getInventory(), size: DECK_SIZE });
+    if (!this.#validatePartial(next).ok) return { ok: false, reason: "invalid_result" };
+    this.deck = next;
+    this.#save();
+    return { ok: true, added: next.length - before, validation: this.getValidation() };
   }
 
   getDeckEntries() {
